@@ -12,7 +12,7 @@ PICTURE: the big board of the current position
 COLOUR and TYPE: classic brown board, neutral ground, green/red for verdicts; Inter
 LAYOUT: top = board + line + stats, bottom = grid of candidate move cards
 */
-:root{color-scheme:light dark;--bg:light-dark(#f6f5f2,#16171a);--card:light-dark(#fff,#202226);--ink:light-dark(#1b1b1d,#ececec);--mut:light-dark(#6b6b70,#9a9aa2);--line:light-dark(#e2e0db,#33353b);--lt:#f0d9b5;--dk:#b58863;--hl:rgba(255,214,0,.45);--acc:#2f7d4f;--bad:#c0392b}
+:root{color-scheme:light dark;--bg:light-dark(#f6f5f2,#16171a);--card:light-dark(#fff,#202226);--ink:light-dark(#1b1b1d,#ececec);--mut:light-dark(#6b6b70,#9a9aa2);--line:light-dark(#e2e0db,#33353b);--lt:#f0d9b5;--dk:#b58863;--hl:rgba(155,199,0,.41);--acc:#2f7d4f;--bad:#c0392b}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
@@ -31,14 +31,17 @@ details.set summary{cursor:pointer;padding:10px 0;color:var(--mut)}
 main{padding:18px max(4vw,14px) 40px;max-width:1240px;margin:auto}
 .top{display:grid;grid-template-columns:auto minmax(0,1fr);gap:24px;align-items:start}
 @media(max-width:700px){.top{grid-template-columns:minmax(0,1fr)}}
-.board{display:grid;grid-template-columns:repeat(8,1fr);width:var(--sz);height:var(--sz);border-radius:4px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.18);flex:none}
-.big{--sz:min(92vw,380px)}.mini{--sz:150px}
-.board div{display:flex;align-items:center;justify-content:center;font-size:calc(var(--sz)*.105);line-height:1;position:relative}
+.board{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:var(--sz);height:var(--sz);aspect-ratio:1;border-radius:3px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.18);flex:none}
+.big{--sz:min(92vw,420px)}.mini{--sz:152px}
+.board div{position:relative;min-height:0}
 .board .l{background:var(--lt)}.board .d{background:var(--dk)}
 .board .h::after{content:"";position:absolute;inset:0;background:var(--hl)}
-.board span{position:relative;z-index:1;font-family:"Segoe UI Symbol","Apple Symbols","DejaVu Sans",serif}
-.pw{color:#fff;text-shadow:0 0 1px #000,0 0 1px #000,1px 1px 1px rgba(0,0,0,.5)}
-.pb{color:#111;text-shadow:0 0 1px rgba(255,255,255,.4)}
+.board img{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;user-select:none}
+.board .c{position:absolute;z-index:2;font-size:calc(var(--sz)*.028);font-weight:600;line-height:1}
+.board .cr{top:2px;left:2px}.board .cf{bottom:1px;right:2px}
+.board .l .c{color:var(--dk)}.board .d .c{color:var(--lt)}
+footer{padding:0 max(4vw,14px) 24px;color:var(--mut);font-size:13px}
+footer a{color:inherit}
 .opening{font-size:20px;font-weight:600;margin:0 0 6px}
 .eco{color:var(--mut);font-weight:400}
 .path{display:flex;flex-wrap:wrap;gap:2px 4px;margin:8px 0 14px}
@@ -103,6 +106,7 @@ h2{font-size:17px;margin:28px 0 12px}
   <h2 id="nexttitle">Следующие ходы</h2>
   <div id="next"></div>
 </main>
+<footer>Данные: <a href="https://lichess.org/api#tag/Opening-Explorer">Lichess Opening Explorer</a> и облачная оценка Lichess. Фигуры cburnett — Colin M.L. Burnett, <a href="https://www.gnu.org/licenses/gpl-2.0.txt">GPLv2+</a>.</footer>
 <script>
 {
 // ---------- minimal chess state (no legality check needed: moves come from Lichess) ----------
@@ -190,7 +194,8 @@ function roughSan(st, uci) {
 }
 
 // ---------- rendering ----------
-const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+// cburnett piece set from lichess (pieces/wK.svg, pieces/bP.svg, ...)
+const pieceImg = p => `<img src="pieces/${isW(p) ? 'w' : 'b'}${p.toUpperCase()}.svg" alt="" draggable="false">`;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function boardHTML(st, cls, flip) {
@@ -199,8 +204,14 @@ function boardHTML(st, cls, flip) {
     const r = flip ? vr : 7 - vr, f = flip ? 7 - vf : vf, i = r * 8 + f;
     const p = st.b[i];
     const hl = st.last && st.last.includes(i) ? ' h' : '';
-    const piece = p ? `<span class="${isW(p) ? 'pw' : 'pb'}">${GLYPH[p.toLowerCase()]}︎</span>` : '';
-    h += `<div class="${(r + f) % 2 ? 'l' : 'd'}${hl}">${piece}</div>`;
+    const piece = p ? pieceImg(p) : '';
+    // coordinates only on the big board: ranks on the left edge, files on the bottom edge
+    let coords = '';
+    if (cls === 'big') {
+      if (vf === 0) coords += `<span class="c cr">${r + 1}</span>`;
+      if (vr === 7) coords += `<span class="c cf">${FILES[f]}</span>`;
+    }
+    h += `<div class="${(r + f) % 2 ? 'l' : 'd'}${hl}">${coords}${piece}</div>`;
   }
   return `<div class="board ${cls}">${h}</div>`;
 }
@@ -287,6 +298,7 @@ async function render() {
   const all = states(), st = all[all.length - 1];
   $('bigboard').innerHTML = boardHTML(st, 'big', cfg.flip);
   renderPath();
+  $('opening').textContent = cfg.path.length ? 'Позиция после ' + cfg.path[cfg.path.length - 1].san : 'Начальная позиция';
   $('nexttitle').textContent = `Следующие ходы — ходят ${st.white ? 'белые' : 'чёрные'}`;
   $('next').innerHTML = '<div class="msg">Загружаю…</div>';
   $('posinfo').innerHTML = ''; $('evalinfo').innerHTML = '';
