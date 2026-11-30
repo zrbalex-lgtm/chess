@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дерево дебютов</title>
+<style>
+/*
+VOICE: calm study tool, a coach's notebook
+IDEA: an opening tree drawn as boards, current line on top, candidate moves below
+PICTURE: the big board of the current position
+COLOUR and TYPE: classic brown board, neutral ground, green/red for verdicts; Inter
+LAYOUT: top = board + line + stats, bottom = grid of candidate move cards
+*/
+:root{color-scheme:light dark;--bg:light-dark(#f6f5f2,#16171a);--card:light-dark(#fff,#202226);--ink:light-dark(#1b1b1d,#ececec);--mut:light-dark(#6b6b70,#9a9aa2);--line:light-dark(#e2e0db,#33353b);--lt:#f0d9b5;--dk:#b58863;--hl:rgba(255,214,0,.45);--acc:#2f7d4f;--bad:#c0392b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:14px max(4vw,14px);border-bottom:1px solid var(--line)}
+h1{font-size:22px;margin:0}
+button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:40px}
+button{cursor:pointer}button:hover{border-color:var(--mut)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.tools{display:flex;flex-wrap:wrap;gap:8px}
+details.set{padding:0 max(4vw,14px)}
+details.set>div{display:grid;gap:12px;padding:12px 0 16px;max-width:760px}
+details.set summary{cursor:pointer;padding:10px 0;color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips label{border:1px solid var(--line);border-radius:20px;padding:4px 10px;cursor:pointer;user-select:none}
+.chips input{margin-right:4px;min-height:0}
+main{padding:18px max(4vw,14px) 40px;max-width:1240px;margin:auto}
+.top{display:grid;grid-template-columns:auto minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:700px){.top{grid-template-columns:minmax(0,1fr)}}
+.board{display:grid;grid-template-columns:repeat(8,1fr);width:var(--sz);height:var(--sz);border-radius:4px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.18);flex:none}
+.big{--sz:min(92vw,380px)}.mini{--sz:150px}
+.board div{display:flex;align-items:center;justify-content:center;font-size:calc(var(--sz)*.105);line-height:1;position:relative}
+.board .l{background:var(--lt)}.board .d{background:var(--dk)}
+.board .h::after{content:"";position:absolute;inset:0;background:var(--hl)}
+.board span{position:relative;z-index:1;font-family:"Segoe UI Symbol","Apple Symbols","DejaVu Sans",serif}
+.pw{color:#fff;text-shadow:0 0 1px #000,0 0 1px #000,1px 1px 1px rgba(0,0,0,.5)}
+.pb{color:#111;text-shadow:0 0 1px rgba(255,255,255,.4)}
+.opening{font-size:20px;font-weight:600;margin:0 0 6px}
+.eco{color:var(--mut);font-weight:400}
+.path{display:flex;flex-wrap:wrap;gap:2px 4px;margin:8px 0 14px}
+.path button{border:0;background:none;padding:2px 5px;min-height:0;border-radius:4px}
+.path button.cur{background:var(--acc);color:#fff}
+.path .n{color:var(--mut);padding:2px 0}
+.stat{color:var(--mut);margin:4px 0}
+.wdb{display:flex;height:16px;border-radius:4px;overflow:hidden;font-size:11px;line-height:16px;margin:6px 0}
+.wdb i{font-style:normal;text-align:center;overflow:hidden;white-space:nowrap}
+.wdb .w{background:#f4f4f4;color:#222}.wdb .dr{background:#9a9a9a;color:#fff}.wdb .bl{background:#2b2b2b;color:#eee}
+.eval{font-variant-numeric:tabular-nums}
+h2{font-size:17px;margin:28px 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;text-align:left;min-height:0}
+.card:hover{border-color:var(--acc);transform:translateY(-1px)}
+.card .row{display:flex;justify-content:space-between;width:100%;align-items:baseline;gap:6px}
+.san{font-size:20px;font-weight:700}
+.pct{font-variant-numeric:tabular-nums;color:var(--mut)}
+.card .wdb{width:100%}
+.badge{font-size:12px;border-radius:10px;padding:1px 8px;white-space:nowrap}
+.b-best{background:var(--acc);color:#fff}.b-good{background:color-mix(in srgb,var(--acc) 25%,transparent)}
+.b-ok{background:color-mix(in srgb,#d4a017 30%,transparent)}.b-bad{background:var(--bad);color:#fff}.b-unk{border:1px solid var(--line);color:var(--mut)}
+.b-eng{background:#3b5bdb;color:#fff}
+.small{font-size:12px;color:var(--mut);width:100%}
+.msg{padding:14px;border:1px dashed var(--line);border-radius:10px;color:var(--mut)}
+.err{color:var(--bad)}
+@media(prefers-reduced-motion:reduce){.card:hover{transform:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Дерево дебютов</h1>
+  <div class="tools">
+    <button id="back" title="Назад (←)">← Назад</button>
+    <button id="reset">В начало</button>
+    <button id="flip">Перевернуть</button>
+  </div>
+</header>
+<details class="set" id="settings">
+  <summary>Настройки: токен, база, рейтинг, контроль</summary>
+  <div>
+    <label>Токен Lichess (lichess.org/account/oauth/token, без галочек scope; хранится только в этом браузере)<br>
+      <input id="token" type="password" placeholder="lip_..." style="width:100%"></label>
+    <label>База:
+      <select id="db"><option value="lichess">Игроки Lichess</option><option value="masters">Мастера (OTB)</option></select></label>
+    <div>Рейтинг (для базы Lichess):<div class="chips" id="ratings"></div></div>
+    <div>Контроль:<div class="chips" id="speeds"></div></div>
+    <label>Сколько ходов показывать:
+      <select id="count"><option>5</option><option>8</option><option>12</option></select></label>
+  </div>
+</details>
+<main>
+  <section class="top">
+    <div id="bigboard"></div>
+    <div>
+      <p class="opening" id="opening">Начальная позиция</p>
+      <div class="path" id="path"></div>
+      <div id="posinfo"></div>
+      <div id="evalinfo"></div>
+    </div>
+  </section>
+  <h2 id="nexttitle">Следующие ходы</h2>
+  <div id="next"></div>
+</main>
+<script>
+{
+// ---------- minimal chess state (no legality check needed: moves come from Lichess) ----------
+const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+const FILES = 'abcdefgh';
+const sq = s => (s.charCodeAt(0) - 97) + (s.charCodeAt(1) - 49) * 8;
+const name = i => FILES[i % 8] + (Math.floor(i / 8) + 1);
+const isW = p => p && p === p.toUpperCase();
+
+function initial() {
+  const b = Array(64).fill('');
+  START.split('/').forEach((row, ri) => {
+    let f = 0;
+    for (const ch of row) {
+      if (/\d/.test(ch)) f += +ch; else { b[(7 - ri) * 8 + f] = ch; f++; }
+    }
+  });
+  return { b, white: true, castle: 'KQkq', ep: '-', half: 0, full: 1 };
+}
+
+// Convert king-takes-rook castling (e1h1) to standard UCI (e1g1)
+function norm(st, uci) {
+  const from = sq(uci.slice(0, 2)), to = sq(uci.slice(2, 4));
+  const p = st.b[from];
+  if (p && p.toUpperCase() === 'K') {
+    const df = (to % 8) - (from % 8);
+    if (Math.abs(df) >= 2) {
+      const r = Math.floor(from / 8);
+      return name(from) + name(r * 8 + (df > 0 ? 6 : 2));
+    }
+  }
+  return uci;
+}
+
+function apply(st, uciRaw) {
+  const uci = norm(st, uciRaw);
+  const b = st.b.slice();
+  const from = sq(uci.slice(0, 2)), to = sq(uci.slice(2, 4)), promo = uci[4];
+  let p = b[from];
+  const up = p.toUpperCase();
+  const capture = !!b[to];
+  // en passant capture
+  if (up === 'P' && (from % 8) !== (to % 8) && !b[to]) b[Math.floor(from / 8) * 8 + (to % 8)] = '';
+  // castling rook move
+  if (up === 'K' && Math.abs((to % 8) - (from % 8)) === 2) {
+    const r = Math.floor(from / 8) * 8;
+    if (to % 8 === 6) { b[r + 5] = b[r + 7]; b[r + 7] = ''; }
+    else { b[r + 3] = b[r]; b[r] = ''; }
+  }
+  if (promo) p = isW(p) ? promo.toUpperCase() : promo.toLowerCase();
+  b[to] = p; b[from] = '';
+  let c = st.castle;
+  if (up === 'K') c = isW(p) ? c.replace(/[KQ]/g, '') : c.replace(/[kq]/g, '');
+  const kill = { 0: 'Q', 7: 'K', 56: 'q', 63: 'k' };
+  [from, to].forEach(s => { if (kill[s]) c = c.replace(kill[s], ''); });
+  const ep = up === 'P' && Math.abs(to - from) === 16 ? name((from + to) / 2) : '-';
+  return {
+    b, white: !st.white, castle: c || '-', ep,
+    half: up === 'P' || capture ? 0 : st.half + 1,
+    full: st.white ? st.full : st.full + 1,
+    last: [from, to], uci
+  };
+}
+
+function fen(st) {
+  const rows = [];
+  for (let r = 7; r >= 0; r--) {
+    let s = '', e = 0;
+    for (let f = 0; f < 8; f++) {
+      const p = st.b[r * 8 + f];
+      if (!p) e++; else { if (e) { s += e; e = 0; } s += p; }
+    }
+    rows.push(s + (e || ''));
+  }
+  return `${rows.join('/')} ${st.white ? 'w' : 'b'} ${st.castle} ${st.ep} ${st.half} ${st.full}`;
+}
+
+// Rough SAN for engine-only moves (no disambiguation or check signs)
+function roughSan(st, uci) {
+  const from = sq(uci.slice(0, 2)), to = sq(uci.slice(2, 4));
+  const p = st.b[from].toUpperCase(), cap = !!st.b[to] || (p === 'P' && from % 8 !== to % 8);
+  if (p === 'K' && Math.abs(to % 8 - from % 8) === 2) return to % 8 === 6 ? 'O-O' : 'O-O-O';
+  if (p === 'P') return (cap ? FILES[from % 8] + 'x' : '') + name(to) + (uci[4] ? '=' + uci[4].toUpperCase() : '');
+  return p + (cap ? 'x' : '') + name(to);
+}
+
+// ---------- rendering ----------
+const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function boardHTML(st, cls, flip) {
+  let h = '';
+  for (let vr = 0; vr < 8; vr++) for (let vf = 0; vf < 8; vf++) {
+    const r = flip ? vr : 7 - vr, f = flip ? 7 - vf : vf, i = r * 8 + f;
+    const p = st.b[i];
+    const hl = st.last && st.last.includes(i) ? ' h' : '';
+    const piece = p ? `<span class="${isW(p) ? 'pw' : 'pb'}">${GLYPH[p.toLowerCase()]}︎</span>` : '';
+    h += `<div class="${(r + f) % 2 ? 'l' : 'd'}${hl}">${piece}</div>`;
+  }
+  return `<div class="board ${cls}">${h}</div>`;
+}
+
+function wdbHTML(w, d, b) {
+  const t = w + d + b || 1, pc = x => Math.round(x / t * 100);
+  const lbl = x => pc(x) >= 12 ? pc(x) + '%' : '';
+  return `<div class="wdb" title="Белые ${pc(w)}% · ничьи ${pc(d)}% · чёрные ${pc(b)}%">
+    <i class="w" style="width:${pc(w)}%">${lbl(w)}</i><i class="dr" style="width:${pc(d)}%">${lbl(d)}</i><i class="bl" style="width:${pc(b)}%">${lbl(b)}</i></div>`;
+}
+
+const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : String(n);
+const evNum = pv => pv.mate != null ? (pv.mate > 0 ? 10000 - pv.mate : -10000 - pv.mate) : pv.cp;
+const evTxt = pv => pv.mate != null ? '#' + pv.mate : (pv.cp > 0 ? '+' : '') + (pv.cp / 100).toFixed(2);
+
+// ---------- settings ----------
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('ot_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('ot_' + k, JSON.stringify(v)); } catch {} }
+};
+const RATINGS = [0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500];
+const SPEEDS = [['bullet', 'Пуля'], ['blitz', 'Блиц'], ['rapid', 'Рапид'], ['classical', 'Классика'], ['correspondence', 'Заочные']];
+const cfg = {
+  token: store.get('token', ''), db: store.get('db', 'lichess'), count: store.get('count', 5),
+  ratings: store.get('ratings', [1400, 1600, 1800]), speeds: store.get('speeds', ['blitz', 'rapid']),
+  flip: store.get('flip', false), path: store.get('path', [])
+};
+$('token').value = cfg.token; $('db').value = cfg.db; $('count').value = cfg.count;
+$('ratings').innerHTML = RATINGS.map(r => `<label><input type="checkbox" value="${r}" ${cfg.ratings.includes(r) ? 'checked' : ''}>${r === 0 ? '<1000' : r === 2500 ? '2500+' : r}</label>`).join('');
+$('speeds').innerHTML = SPEEDS.map(([v, t]) => `<label><input type="checkbox" value="${v}" ${cfg.speeds.includes(v) ? 'checked' : ''}>${t}</label>`).join('');
+if (!cfg.token) $('settings').open = true;
+
+function saveCfg() {
+  cfg.token = $('token').value.trim(); cfg.db = $('db').value; cfg.count = +$('count').value;
+  cfg.ratings = [...$('ratings').querySelectorAll('input:checked')].map(i => +i.value);
+  cfg.speeds = [...$('speeds').querySelectorAll('input:checked')].map(i => i.value);
+  ['token', 'db', 'count', 'ratings', 'speeds'].forEach(k => store.set(k, cfg[k]));
+  render();
+}
+$('settings').addEventListener('change', saveCfg);
+
+// ---------- data ----------
+const cache = new Map();
+async function getJSON(url, auth) {
+  if (cache.has(url)) return cache.get(url);
+  const headers = auth && cfg.token ? { Authorization: 'Bearer ' + cfg.token } : {};
+  const r = await fetch(url, { headers });
+  if (r.status === 404) { cache.set(url, null); return null; }
+  if (r.status === 401) throw new Error('Нужен токен Lichess (вставьте в настройках).');
+  if (r.status === 429) throw new Error('Lichess просит подождать (429). Попробуйте через минуту.');
+  if (!r.ok) throw new Error('Ошибка ' + r.status);
+  const j = await r.json(); cache.set(url, j); return j;
+}
+function explorerUrl(path) {
+  const play = path.map(m => m.uci).join(',');
+  if (cfg.db === 'masters') return `https://explorer.lichess.ovh/masters?play=${play}&moves=15&topGames=0`;
+  const rat = (cfg.ratings.length ? cfg.ratings : RATINGS).join(',');
+  const spd = (cfg.speeds.length ? cfg.speeds : ['blitz', 'rapid']).join(',');
+  return `https://explorer.lichess.ovh/lichess?variant=standard&speeds=${spd}&ratings=${rat}&play=${play}&moves=15&topGames=0&recentGames=0`;
+}
+const evalUrl = st => `https://lichess.org/api/cloud-eval?multiPv=5&fen=${encodeURIComponent(fen(st))}`;
+
+// ---------- main render ----------
+let seq = 0;
+function states() {
+  const arr = [initial()];
+  for (const m of cfg.path) arr.push(apply(arr[arr.length - 1], m.uci));
+  return arr;
+}
+
+function renderPath() {
+  let h = '';
+  cfg.path.forEach((m, i) => {
+    if (i % 2 === 0) h += `<span class="n">${i / 2 + 1}.</span>`;
+    h += `<button data-i="${i}" class="${i === cfg.path.length - 1 ? 'cur' : ''}">${esc(m.san)}</button>`;
+  });
+  $('path').innerHTML = h || '<span class="stat">Кликните ход снизу, чтобы начать линию.</span>';
+}
+
+async function render() {
+  const my = ++seq;
+  store.set('path', cfg.path); store.set('flip', cfg.flip);
+  const all = states(), st = all[all.length - 1];
+  $('bigboard').innerHTML = boardHTML(st, 'big', cfg.flip);
+  renderPath();
+  $('nexttitle').textContent = `Следующие ходы — ходят ${st.white ? 'белые' : 'чёрные'}`;
+  $('next').innerHTML = '<div class="msg">Загружаю…</div>';
+  $('posinfo').innerHTML = ''; $('evalinfo').innerHTML = '';
+
+  let ex, ev;
+  try {
+    [ex, ev] = await Promise.all([
+      getJSON(explorerUrl(cfg.path), true),
+      getJSON(evalUrl(st), false).catch(() => null)
+    ]);
+  } catch (e) {
+    if (my === seq) $('next').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
+    return;
+  }
+  if (my !== seq) return;
+
+  // opening name and position stats
+  if (ex && ex.opening) $('opening').innerHTML = `${esc(ex.opening.name)} <span class="eco">${esc(ex.opening.eco)}</span>`;
+  else if (!cfg.path.length) $('opening').textContent = 'Начальная позиция';
+  const total = ex ? ex.white + ex.draws + ex.black : 0;
+  $('posinfo').innerHTML = total
+    ? `<div class="stat">Партий в позиции: <b>${fmtN(total)}</b> (${cfg.db === 'masters' ? 'мастера' : 'Lichess'})</div>${wdbHTML(ex.white, ex.draws, ex.black)}`
+    : '<div class="stat">В выбранной выборке партий с этой позицией нет.</div>';
+
+  // engine info: map normalized first move -> eval (white perspective)
+  const engine = new Map();
+  let bestScore = null;
+  if (ev && ev.pvs) {
+    ev.pvs.forEach((pv, i) => {
+      const first = pv.moves.split(' ')[0];
+      if (!engine.has(first)) engine.set(first, { rank: i, pv });
+    });
+    const best = ev.pvs[0];
+    bestScore = evNum(best);
+    $('evalinfo').innerHTML = `<div class="stat">Движок (облако Lichess, глубина ${ev.depth}): <b class="eval">${evTxt(best)}</b> · лучший ход <b>${esc(roughSan(st, best.moves.split(' ')[0]))}</b></div>`;
+  } else {
+    $('evalinfo').innerHTML = '<div class="stat">Облачной оценки движка для этой позиции нет.</div>';
+  }
+
+  // verdict for a move from the mover's perspective
+  const sign = st.white ? 1 : -1;
+  function verdict(uci) {
+    const e = engine.get(uci);
+    if (!e) return engine.size ? ['b-unk', 'нет в топ‑5 движка'] : null;
+    if (e.rank === 0) return ['b-best', '★ лучший'];
+    const loss = (bestScore - evNum(e.pv)) * sign;
+    if (loss <= 30) return ['b-good', '✓ хороший'];
+    if (loss <= 80) return ['b-ok', '~ играбельно'];
+    return ['b-bad', '✗ неточность'];
+  }
+
+  const moves = (ex ? ex.moves : []).slice(0, cfg.count).map(m => ({ ...m, uci: norm(st, m.uci) }));
+  // add engine best move if humans rarely play it
+  if (ev && ev.pvs) {
+    const bu = ev.pvs[0].moves.split(' ')[0];
+    if (!moves.some(m => m.uci === bu)) {
+      const fromEx = ex && ex.moves.find(m => norm(st, m.uci) === bu);
+      moves.push(fromEx ? { ...fromEx, uci: bu, engineOnly: true } : { uci: bu, san: roughSan(st, bu), white: 0, draws: 0, black: 0, engineOnly: true });
+    }
+  }
+  if (!moves.length) { $('next').innerHTML = '<div class="msg">Дальше по этой выборке ходов нет. Вернитесь назад или расширьте рейтинг/контроль.</div>'; return; }
+
+  $('next').innerHTML = '<div class="grid">' + moves.map((m, i) => {
+    const after = apply(st, m.uci);
+    const n = m.white + m.draws + m.black;
+    const pct = total ? Math.round(n / total * 1000) / 10 : 0;
+    const v = verdict(m.uci), e = engine.get(m.uci);
+    return `<button class="card" data-k="${i}">
+      ${boardHTML(after, 'mini', cfg.flip)}
+      <div class="row"><span class="san">${esc(m.san)}</span><span class="pct">${n ? pct + '%' : ''}</span></div>
+      ${n ? wdbHTML(m.white, m.draws, m.black) : ''}
+      <div class="row">${m.engineOnly ? '<span class="badge b-eng">выбор движка</span>' : ''}${v ? `<span class="badge ${v[0]}">${v[1]}</span>` : ''}${e ? `<span class="eval small" style="width:auto">${evTxt(e.pv)}</span>` : ''}</div>
+      <div class="small">${n ? `${fmtN(n)} партий${m.averageRating ? ' · ср. рейтинг ' + m.averageRating : ''}` : 'люди почти не играют'}</div>
+    </button>`;
+  }).join('') + '</div>';
+  $('next').querySelectorAll('.card').forEach(c => c.addEventListener('click', () => {
+    const m = moves[+c.dataset.k];
+    cfg.path = cfg.path.concat({ uci: m.uci, san: m.san });
+    render();
+  }));
+}
+
+// ---------- controls ----------
+$('path').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  cfg.path = cfg.path.slice(0, +b.dataset.i + 1); render();
+});
+$('back').addEventListener('click', () => { cfg.path = cfg.path.slice(0, -1); render(); });
+$('reset').addEventListener('click', () => { cfg.path = []; render(); });
+$('flip').addEventListener('click', () => { cfg.flip = !cfg.flip; render(); });
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input,select')) return;
+  if (e.key === 'ArrowLeft') { cfg.path = cfg.path.slice(0, -1); render(); }
+});
+render();
+}
+</script>
+</body>
