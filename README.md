@@ -15,3 +15,13 @@
 Страница скачивает партии через `/api/games/user/{ник}` (дебют, часы, оценки, точность) и пачками отправляет их в RPC `public.chess_save_games`,
 который раскладывает их по колонкам таблицы `chess.games` (upsert, повторная загрузка безопасна). Каждая загрузка пишется в `chess.import_runs`.
 Писать могут только пользователи из `chess.admins`.
+
+## Анализ Stockfish
+
+`analysis/stockfish_analyse.py` + workflow `.github/workflows/stockfish.yml` (GitHub Actions, 8 параллельных шардов).
+Каждая позиция оценивается Stockfish (по умолчанию 400k узлов), результат по каждому полуходу пишется в `chess.moves`:
+оценка до/после, лучший ход, потеря в сантипешках и в шансах на победу, пометка inaccuracy/mistake/blunder (пороги Lichess),
+стадия партии, время на ход и остаток на часах. Партия помечается в `chess.games.sf_analysed_at`.
+
+Запуск: автоматически при изменении скрипта, вручную (Actions → Stockfish analysis → Run workflow) и каждую ночь для новых партий.
+Связь с Supabase — через Edge Function `chess-sf`, которая принимает только OIDC-токен этого workflow из ветки main, секреты не нужны.

@@ -1,0 +1,45 @@
+name: Stockfish analysis
+
+# Evaluates every move of games in Supabase (chess.games) and stores the result in chess.moves.
+# Auth to Supabase: GitHub OIDC token checked by the Edge Function chess-sf (no secrets needed).
+on:
+  push:
+    branches: [main]
+    paths: ['analysis/**', '.github/workflows/stockfish.yml']
+  workflow_dispatch:
+    inputs:
+      nodes:
+        description: 'Stockfish nodes per position'
+        default: '400000'
+  schedule:
+    - cron: '23 4 * * *'   # nightly: analyse newly saved games
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: stockfish
+  cancel-in-progress: false
+
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Stockfish and python-chess
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q stockfish
+          pip install -q chess
+          /usr/games/stockfish quit <<< 'uci' | head -1 || true
+      - name: Analyse
+        run: python analysis/stockfish_analyse.py --shard ${{ matrix.shard }} --shards 8 --nodes ${{ inputs.nodes || '400000' }} --minutes 320
