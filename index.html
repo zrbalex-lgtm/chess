@@ -68,6 +68,13 @@ h2{font-size:17px;margin:28px 0 12px}
 .small{font-size:12px;color:var(--mut);width:100%}
 .msg{padding:14px;border:1px dashed var(--line);border-radius:10px;color:var(--mut)}
 .err{color:var(--bad)}
+.savebox .row2{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.savebox .row2 label{display:grid;gap:2px}
+.savebox table{border-collapse:collapse;font-size:13px}
+.savebox td,.savebox th{padding:3px 10px 3px 0;text-align:left}
+.prog{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+.ok{color:var(--acc)}
 @media(prefers-reduced-motion:reduce){.card:hover{transform:none}}
 </style>
 </head>
@@ -78,6 +85,7 @@ h2{font-size:17px;margin:28px 0 12px}
     <button id="back" title="Назад (←)">← Назад</button>
     <button id="reset">В начало</button>
     <button id="flip">Перевернуть</button>
+    <button id="saveopen">💾 Сохранить данные</button>
   </div>
 </header>
 <details class="set" id="settings">
@@ -91,6 +99,41 @@ h2{font-size:17px;margin:28px 0 12px}
     <div>Контроль:<div class="chips" id="speeds"></div></div>
     <label>Сколько ходов показывать:
       <select id="count"><option>5</option><option>8</option><option>12</option></select></label>
+  </div>
+</details>
+<details class="set savebox" id="savebox">
+  <summary>Сохранить мои партии в базу (Supabase)</summary>
+  <div>
+    <div id="sb-auth">
+      <div class="row2" id="sb-login">
+        <label>Email<input id="sb-email" type="email" autocomplete="username"></label>
+        <label>Пароль<input id="sb-pass" type="password" autocomplete="current-password"></label>
+        <button id="sb-signin">Войти</button>
+      </div>
+      <div id="sb-who" hidden><span id="sb-whotext"></span> <button id="sb-signout">Выйти</button></div>
+    </div>
+    <div id="sb-form" hidden>
+      <div class="row2">
+        <label>Пользователь Lichess<input id="sb-user" list="sb-users" placeholder="ник" autocomplete="off"><datalist id="sb-users"></datalist></label>
+        <label>Период
+          <select id="sb-period">
+            <option value="new">Новые с последней сохранённой</option>
+            <option value="1">Последний месяц</option>
+            <option value="3">3 месяца</option>
+            <option value="6">6 месяцев</option>
+            <option value="12" selected>Последний год</option>
+            <option value="all">Все партии</option>
+            <option value="custom">Свой период…</option>
+          </select></label>
+        <label id="sb-fromw" hidden>С<input id="sb-from" type="date"></label>
+        <label id="sb-tow" hidden>По<input id="sb-to" type="date"></label>
+        <button id="sb-go">Сохранить данные</button>
+        <button id="sb-stop" hidden>Стоп</button>
+      </div>
+      <div class="prog" style="margin-top:10px"><i id="sb-bar"></i></div>
+      <div id="sb-status" class="stat"></div>
+      <div id="sb-summary"></div>
+    </div>
   </div>
 </details>
 <main>
@@ -394,6 +437,173 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') { cfg.path = cfg.path.slice(0, -1); render(); }
 });
 render();
+}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+{
+// ---------- save my games: Lichess API -> Supabase (schema chess, via public.chess_* RPCs) ----------
+const SB_URL = 'https://opufwbpkuofxhfmlqhqq.supabase.co';
+const SB_KEY = 'sb_publishable_9GUcLyV1elRRfrxb29n2sg_vYtdTr3L';
+const BATCH = 50;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const lsGet = (k, d) => { try { return localStorage.getItem('ot_' + k) ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem('ot_' + k, v); } catch {} };
+const fmtD = d => d ? new Date(d).toLocaleDateString('ru-RU') : '—';
+const status = (t, cls = '') => { $('sb-status').className = 'stat ' + cls; $('sb-status').innerHTML = t; };
+
+let sb = null, summary = [], stopFlag = false;
+try {
+  sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, storageKey: 'ot_sb_auth' } });
+} catch (e) { status('Не удалось загрузить Supabase: ' + esc(e.message), 'err'); }
+
+$('saveopen').addEventListener('click', () => {
+  const box = $('savebox'); box.open = true; box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
+$('sb-user').value = lsGet('sb_user', '');
+$('sb-period').addEventListener('change', () => {
+  const c = $('sb-period').value === 'custom';
+  $('sb-fromw').hidden = !c; $('sb-tow').hidden = !c;
+});
+
+// Prefill Lichess username from the token owner (no scope needed for /api/account)
+async function prefillUser() {
+  const token = $('token').value.trim();
+  if ($('sb-user').value || !token) return;
+  try {
+    const r = await fetch('https://lichess.org/api/account', { headers: { Authorization: 'Bearer ' + token } });
+    if (r.ok) { const j = await r.json(); if (!$('sb-user').value) $('sb-user').value = j.username; }
+  } catch {}
+}
+
+async function refreshAuth() {
+  if (!sb) return;
+  const { data: { session } } = await sb.auth.getSession();
+  $('sb-login').hidden = !!session; $('sb-who').hidden = !session; $('sb-form').hidden = !session;
+  if (!session) return;
+  $('sb-whotext').textContent = 'Вход: ' + session.user.email;
+  const { data: ok, error } = await sb.rpc('chess_is_admin');
+  if (error || !ok) { $('sb-form').hidden = true; $('sb-whotext').innerHTML += ' <span class="err">— нет прав на запись в chess</span>'; return; }
+  prefillUser();
+  loadSummary();
+}
+
+async function loadSummary() {
+  const { data, error } = await sb.rpc('chess_saved_summary');
+  if (error) { $('sb-summary').innerHTML = `<div class="err">${esc(error.message)}</div>`; return; }
+  summary = data || [];
+  $('sb-users').innerHTML = summary.map(r => `<option value="${esc(r.lichess_user)}">`).join('');
+  $('sb-summary').innerHTML = summary.length
+    ? '<table><tr><th>Пользователь</th><th>Партий</th><th>Первая</th><th>Последняя</th></tr>' +
+      summary.map(r => `<tr><td>${esc(r.lichess_user)}</td><td>${r.games}</td><td>${fmtD(r.first_game)}</td><td>${fmtD(r.last_game)}</td></tr>`).join('') + '</table>'
+    : '<div class="stat">В базе пока нет партий.</div>';
+}
+
+$('sb-signin').addEventListener('click', async () => {
+  const { error } = await sb.auth.signInWithPassword({ email: $('sb-email').value.trim(), password: $('sb-pass').value });
+  if (error) { status('Вход не удался: ' + esc(error.message), 'err'); return; }
+  $('sb-pass').value = ''; status(''); refreshAuth();
+});
+$('sb-signout').addEventListener('click', async () => { await sb.auth.signOut(); refreshAuth(); });
+
+// Resolve the chosen period to [since, until] in ms (undefined = open end)
+function period(user) {
+  const v = $('sb-period').value, now = Date.now();
+  if (v === 'all') return {};
+  if (v === 'new') {
+    const row = summary.find(r => r.lichess_user === user.toLowerCase());
+    return row ? { since: new Date(row.last_game).getTime() + 1 } : {};
+  }
+  if (v === 'custom') {
+    const f = $('sb-from').value, t = $('sb-to').value;
+    return { since: f ? new Date(f + 'T00:00:00').getTime() : undefined, until: t ? new Date(t + 'T23:59:59').getTime() : undefined };
+  }
+  const d = new Date(); d.setMonth(d.getMonth() - +v);
+  return { since: d.getTime(), until: now };
+}
+
+async function saveBatch(user, batch) {
+  const { data, error } = await sb.rpc('chess_save_games', { p_lichess_user: user, p_games: batch });
+  if (error) throw new Error('Supabase: ' + error.message);
+  return data;
+}
+
+$('sb-stop').addEventListener('click', () => { stopFlag = true; });
+
+$('sb-go').addEventListener('click', async () => {
+  const user = $('sb-user').value.trim();
+  const token = $('token').value.trim();
+  if (!user) { status('Укажите пользователя Lichess.', 'err'); return; }
+  lsSet('sb_user', user);
+  const { since, until } = period(user);
+  const q = new URLSearchParams({ moves: 'true', opening: 'true', clocks: 'true', evals: 'true', accuracy: 'true', pgnInJson: 'false', sort: 'dateAsc' });
+  if (since) q.set('since', since);
+  if (until) q.set('until', until);
+
+  // Lichess reports the expected game count in the user profile; used only for the progress bar
+  let expected = 0;
+  try {
+    const pr = await fetch('https://lichess.org/api/user/' + encodeURIComponent(user), token ? { headers: { Authorization: 'Bearer ' + token } } : {});
+    if (pr.ok && !since && !until) expected = (await pr.json()).count?.all || 0;
+  } catch {}
+
+  $('sb-go').disabled = true; $('sb-stop').hidden = false; stopFlag = false;
+  $('sb-bar').style.width = '0';
+  let runId = null, read = 0, saved = 0, batch = [], err = null;
+  try {
+    const { data: rid, error: re } = await sb.rpc('chess_import_start', {
+      p_lichess_user: user, p_since: since ? new Date(since).toISOString() : null, p_until: until ? new Date(until).toISOString() : null
+    });
+    if (re) throw new Error('Supabase: ' + re.message);
+    runId = rid;
+
+    status('Скачиваю партии с Lichess…');
+    const headers = { Accept: 'application/x-ndjson' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    const r = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(user)}?${q}`, { headers });
+    if (r.status === 404) throw new Error('Пользователь Lichess не найден.');
+    if (r.status === 429) throw new Error('Lichess просит подождать (429). Попробуйте через минуту.');
+    if (!r.ok) throw new Error('Lichess: ошибка ' + r.status);
+
+    // Stream NDJSON line by line, upsert in batches
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    const flush = async () => {
+      if (!batch.length) return;
+      saved += await saveBatch(user, batch); batch = [];
+      status(`Прочитано ${read}, сохранено ${saved}…`);
+      if (expected) $('sb-bar').style.width = Math.min(100, read / expected * 100) + '%';
+    };
+    while (true) {
+      if (stopFlag) { await reader.cancel(); break; }
+      const { value, done } = await reader.read();
+      if (value) buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        if (!line) continue;
+        batch.push(JSON.parse(line)); read++;
+        if (batch.length >= BATCH) await flush();
+      }
+      if (done) break;
+    }
+    if (buf.trim()) { batch.push(JSON.parse(buf)); read++; }
+    await flush();
+    $('sb-bar').style.width = '100%';
+    status(`${stopFlag ? 'Остановлено' : 'Готово'}: прочитано ${read}, сохранено ${saved}.`, 'ok');
+  } catch (e) {
+    err = e.message;
+    status(`Ошибка: ${esc(e.message)} (сохранено до ошибки: ${saved})`, 'err');
+  } finally {
+    if (runId) await sb.rpc('chess_import_finish', { p_run_id: runId, p_games_loaded: saved, p_error: err });
+    $('sb-go').disabled = false; $('sb-stop').hidden = true;
+    loadSummary();
+  }
+});
+
+if (sb) { sb.auth.onAuthStateChange(() => setTimeout(refreshAuth, 0)); refreshAuth(); }
 }
 </script>
 </body>
