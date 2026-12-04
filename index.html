@@ -15,6 +15,7 @@ LAYOUT: top = board + line + stats, bottom = grid of candidate move cards
 :root{color-scheme:light dark;--bg:light-dark(#f6f5f2,#16171a);--card:light-dark(#fff,#202226);--ink:light-dark(#1b1b1d,#ececec);--mut:light-dark(#6b6b70,#9a9aa2);--line:light-dark(#e2e0db,#33353b);--lt:#f0d9b5;--dk:#b58863;--hl:rgba(155,199,0,.41);--acc:#2f7d4f;--bad:#c0392b}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
 header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:14px max(4vw,14px);border-bottom:1px solid var(--line)}
 h1{font-size:22px;margin:0}
@@ -41,7 +42,7 @@ main{padding:18px max(4vw,14px) 40px;max-width:1240px;margin:auto}
 .board .cr{top:2px;left:2px}.board .cf{bottom:1px;right:2px}
 .board .l .c{color:var(--dk)}.board .d .c{color:var(--lt)}
 footer{padding:0 max(4vw,14px) 24px;color:var(--mut);font-size:13px}
-footer a{color:inherit}
+footer a,.stat a{color:inherit}
 .opening{font-size:20px;font-weight:600;margin:0 0 6px}
 .eco{color:var(--mut);font-weight:400}
 .path{display:flex;flex-wrap:wrap;gap:2px 4px;margin:8px 0 14px}
@@ -68,6 +69,16 @@ h2{font-size:17px;margin:28px 0 12px}
 .small{font-size:12px;color:var(--mut);width:100%}
 .msg{padding:14px;border:1px dashed var(--line);border-radius:10px;color:var(--mut)}
 .err{color:var(--bad)}
+.wdb .mw{background:var(--acc);color:#fff}.wdb .md{background:#9a9a9a;color:#fff}.wdb .ml{background:var(--bad);color:#fff}
+.card .row{flex-wrap:wrap}
+.b-warn{background:color-mix(in srgb,var(--bad) 22%,transparent)}
+#minebar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 16px}
+#minebtn.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+h3{font-size:15px;margin:0 0 8px}
+.plist{display:grid;gap:6px}
+.plist button{text-align:left;width:100%;min-height:0;line-height:1.4}
+.plist .ln{font-weight:600}
 .savebox .row2{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
 .savebox .row2 label{display:grid;gap:2px}
 .savebox table{border-collapse:collapse;font-size:13px}
@@ -85,6 +96,7 @@ h2{font-size:17px;margin:28px 0 12px}
     <button id="back" title="Назад (←)">← Назад</button>
     <button id="reset">В начало</button>
     <button id="flip">Перевернуть</button>
+    <button id="minebtn" title="Дерево по моим партиям с анализом Stockfish">👤 Мои партии</button>
     <button id="saveopen">💾 Сохранить данные</button>
   </div>
 </header>
@@ -94,7 +106,7 @@ h2{font-size:17px;margin:28px 0 12px}
     <label>Токен Lichess (lichess.org/account/oauth/token, без галочек scope; хранится только в этом браузере)<br>
       <input id="token" type="password" placeholder="lip_..." style="width:100%"></label>
     <label>База:
-      <select id="db"><option value="lichess">Игроки Lichess</option><option value="masters">Мастера (OTB)</option></select></label>
+      <select id="db"><option value="lichess">Игроки Lichess</option><option value="masters">Мастера (OTB)</option><option value="mine">Мои партии (Supabase)</option></select></label>
     <div>Рейтинг (для базы Lichess):<div class="chips" id="ratings"></div></div>
     <div>Контроль:<div class="chips" id="speeds"></div></div>
     <label>Сколько ходов показывать:
@@ -137,6 +149,11 @@ h2{font-size:17px;margin:28px 0 12px}
   </div>
 </details>
 <main>
+  <div id="minebar" hidden>
+    <label>Я играю <select id="mycolor"><option value="white">белыми</option><option value="black">чёрными</option></select></label>
+    <label>Период <select id="myperiod"><option value="0">весь</option><option value="12">12 мес.</option><option value="6">6 мес.</option><option value="3">3 мес.</option><option value="1">1 мес.</option></select></label>
+    <span id="mineinfo" class="stat"></span>
+  </div>
   <section class="top">
     <div id="bigboard"></div>
     <div>
@@ -148,6 +165,7 @@ h2{font-size:17px;margin:28px 0 12px}
   </section>
   <h2 id="nexttitle">Следующие ходы</h2>
   <div id="next"></div>
+  <div id="problems"></div>
 </main>
 <footer>Данные: <a href="https://lichess.org/api#tag/Opening-Explorer">Lichess Opening Explorer</a> и облачная оценка Lichess. Фигуры cburnett — Colin M.L. Burnett, <a href="https://www.gnu.org/licenses/gpl-2.0.txt">GPLv2+</a>.</footer>
 <script>
@@ -281,12 +299,14 @@ const SPEEDS = [['bullet', 'Пуля'], ['blitz', 'Блиц'], ['rapid', 'Рап
 const cfg = {
   token: store.get('token', ''), db: store.get('db', 'lichess'), count: store.get('count', 5),
   ratings: store.get('ratings', [1400, 1600, 1800]), speeds: store.get('speeds', ['blitz', 'rapid']),
-  flip: store.get('flip', false), path: store.get('path', [])
+  flip: store.get('flip', false), path: store.get('path', []),
+  myColor: store.get('mycolor', 'white'), myPeriod: store.get('myperiod', '0')
 };
 $('token').value = cfg.token; $('db').value = cfg.db; $('count').value = cfg.count;
+$('mycolor').value = cfg.myColor; $('myperiod').value = cfg.myPeriod;
 $('ratings').innerHTML = RATINGS.map(r => `<label><input type="checkbox" value="${r}" ${cfg.ratings.includes(r) ? 'checked' : ''}>${r === 0 ? '<1000' : r === 2500 ? '2500+' : r}</label>`).join('');
 $('speeds').innerHTML = SPEEDS.map(([v, t]) => `<label><input type="checkbox" value="${v}" ${cfg.speeds.includes(v) ? 'checked' : ''}>${t}</label>`).join('');
-if (!cfg.token) $('settings').open = true;
+if (!cfg.token && cfg.db !== 'mine') $('settings').open = true;
 
 function saveCfg() {
   cfg.token = $('token').value.trim(); cfg.db = $('db').value; cfg.count = +$('count').value;
@@ -345,6 +365,9 @@ async function render() {
   $('nexttitle').textContent = `Следующие ходы — ходят ${st.white ? 'белые' : 'чёрные'}`;
   $('next').innerHTML = '<div class="msg">Загружаю…</div>';
   $('posinfo').innerHTML = ''; $('evalinfo').innerHTML = '';
+  const mine = cfg.db === 'mine';
+  $('minebar').hidden = !mine; $('minebtn').classList.toggle('on', mine); $('problems').innerHTML = '';
+  if (mine) return renderMine(st, my);
 
   let ex, ev;
   try {
@@ -424,6 +447,174 @@ async function render() {
   }));
 }
 
+// ---------- "my games" mode: tree built from my Supabase games with Stockfish judgments ----------
+let myGames = null, myTree = null, myKey = '';
+const pctI = x => Math.round(x * 100);
+const score = n => n.n ? (n.win + n.draw / 2) / n.n : 0;
+const newNode = san => ({ san, n: 0, win: 0, draw: 0, loss: 0, kids: new Map(), j: [0, 0, 0, 0], ev: null, best: null, mine: false, lost: [] });
+function tally(node, g, ply) {
+  node.n++; node[g.r]++;
+  if (g.r === 'loss' && node.lost.length < 4) node.lost.push([g.id, ply]);
+}
+// games come sorted newest first; m = [uci, san, judgment, wcLoss*100, bestUci, bestSan, evalAfter]
+function buildTree(games) {
+  const root = newNode('');
+  const meWhite = cfg.myColor === 'white';
+  let since = '';
+  if (+cfg.myPeriod) { const d = new Date(); d.setMonth(d.getMonth() - +cfg.myPeriod); since = d.toISOString().slice(0, 10); }
+  root.total = 0;
+  for (const g of games) {
+    if (g.c !== cfg.myColor || (since && g.d < since)) continue;
+    if (cfg.speeds.length && !cfg.speeds.includes(g.s)) continue;
+    root.total++;
+    let node = root; tally(node, g, 0);
+    g.m.forEach((mv, i) => {
+      const [uci, san, j, , bu, bs, ev] = mv;
+      if (!node.best && bu) node.best = { uci: bu, san: bs };
+      let k = node.kids.get(uci);
+      if (!k) { k = newNode(san); k.mine = (i % 2 === 0) === meWhite; node.kids.set(uci, k); }
+      k.j[j]++; k.ev = ev;
+      tally(k, g, i + 1);
+      node = k;
+    });
+  }
+  return root;
+}
+async function getMyTree() {
+  const M = window.MyGames;
+  if (!M || !M.ready) throw new Error('Войдите в панели «💾 Сохранить данные» и укажите там ник Lichess.');
+  const user = M.user();
+  if (!user) throw new Error('Укажите ник Lichess в панели «💾 Сохранить данные».');
+  if (!myGames || myGames.user !== user) { myGames = { user, games: await M.load(user) }; myTree = null; }
+  const key = [cfg.myColor, cfg.myPeriod, cfg.speeds.join(',')].join('|');
+  if (!myTree || myKey !== key) { myTree = buildTree(myGames.games); myKey = key; }
+  return myTree;
+}
+document.addEventListener('mygames-changed', () => { myGames = null; myTree = null; if (cfg.db === 'mine') render(); });
+
+function scoreBar(n) {
+  const t = n.n || 1, p = x => Math.round(x / t * 100), l = x => p(x) >= 12 ? p(x) + '%' : '';
+  return `<div class="wdb" title="Мои победы ${p(n.win)}% · ничьи ${p(n.draw)}% · поражения ${p(n.loss)}%">
+    <i class="mw" style="width:${p(n.win)}%">${l(n.win)}</i><i class="md" style="width:${p(n.draw)}%">${l(n.draw)}</i><i class="ml" style="width:${p(n.loss)}%">${l(n.loss)}</i></div>`;
+}
+// eval (white POV, mates as +/-(10000-n)) shown from my side
+function myEv(cp) {
+  if (cp == null) return '';
+  const v = cfg.myColor === 'white' ? cp : -cp;
+  if (Math.abs(v) >= 9000) return v > 0 ? '#+' : '#−';
+  return (v > 0 ? '+' : '') + (v / 100).toFixed(1);
+}
+const gameLink = ([id, ply]) => `https://lichess.org/${id}/${cfg.myColor}#${ply}`;
+const lineTxt = p => p.map((m, i) => (i % 2 ? '' : (i / 2 + 1) + '.') + m.san).join(' ');
+
+async function renderMine(st, my) {
+  $('opening').textContent = cfg.path.length ? 'Мои партии · после ' + cfg.path[cfg.path.length - 1].san : 'Мои партии · начальная позиция';
+  let tree;
+  try { tree = await getMyTree(); }
+  catch (e) { if (my === seq) { $('next').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; $('mineinfo').textContent = ''; } return; }
+  if (my !== seq) return;
+  $('mineinfo').textContent = `${tree.total} партий в выборке`;
+  renderProblems(tree);
+
+  let node = tree;
+  for (const m of cfg.path) node = node && node.kids.get(m.uci);
+  if (!node) {
+    $('posinfo').innerHTML = '<div class="stat">В моих партиях (с этим цветом и фильтрами) такой позиции нет.</div>';
+    $('next').innerHTML = '<div class="msg">Вернитесь назад или нажмите «В начало».</div>';
+    return;
+  }
+  const myTurn = (st.white ? 'white' : 'black') === cfg.myColor;
+  $('posinfo').innerHTML = `<div class="stat">Моих партий в позиции: <b>${node.n}</b> · мой счёт <b>${pctI(score(node))}%</b> (+${node.win} =${node.draw} −${node.loss})</div>${scoreBar(node)}`;
+  let ev = '';
+  if (cfg.path.length && node.ev != null) ev += `Оценка Stockfish: <b class="eval">${myEv(node.ev)}</b> (с моей стороны). `;
+  if (node.best) ev += myTurn ? `Лучший ход: <b>${esc(node.best.san)}</b>.` : `Сильнейший ответ соперника: <b>${esc(node.best.san)}</b>.`;
+  if (node.lost.length) ev += `<br>Последние проигрыши отсюда: ` + node.lost.map((g, i) => `<a href="${gameLink(g)}" target="_blank" rel="noopener">партия ${i + 1}</a>`).join(' · ');
+  $('evalinfo').innerHTML = ev ? `<div class="stat">${ev}</div>` : '';
+  $('nexttitle').textContent = myTurn ? 'Мои ходы в этой позиции' : 'Ответы соперников';
+
+  const shown = [...node.kids.entries()].map(([uci, k]) => ({ uci, k })).sort((a, b) => b.k.n - a.k.n).slice(0, cfg.count);
+  if (myTurn && node.best && !shown.some(x => x.uci === node.best.uci)) shown.push({ uci: node.best.uci, k: node.kids.get(node.best.uci) || null });
+  if (!shown.length) { $('next').innerHTML = '<div class="msg">Дальше моих партий нет (в анализе хранятся первые 15 ходов).</div>'; return; }
+
+  $('next').innerHTML = '<div class="grid">' + shown.map((x, i) => {
+    const after = apply(st, x.uci), k = x.k;
+    if (!k) return `<button class="card" data-k="${i}">${boardHTML(after, 'mini', cfg.flip)}
+      <div class="row"><span class="san">${esc(node.best.san)}</span></div>
+      <div class="row"><span class="badge b-eng">ход Stockfish</span></div><div class="small">я так ни разу не сыграл</div></button>`;
+    const s = score(k), badges = [];
+    if (k.mine) {
+      const errs = k.j[2] + k.j[3], any = errs + k.j[1];
+      if (node.best && x.uci === node.best.uci) badges.push(['b-best', '★ ход Stockfish']);
+      else if (errs / k.n >= 0.5) badges.push(['b-bad', `✗ ошибка ${errs}/${k.n}`]);
+      else if (any / k.n >= 0.5) badges.push(['b-ok', `~ неточность ${any}/${k.n}`]);
+      else badges.push(['b-good', '✓ нормально']);
+      if (k.j[3]) badges.push(['b-warn', `зевков ${k.j[3]}`]);
+    } else if (node.best && x.uci === node.best.uci) badges.push(['b-unk', 'сильный ответ']);
+    if (k.n >= 5 && s < 0.4) badges.push(['b-warn', '⚠ проблемная']);
+    return `<button class="card" data-k="${i}">
+      ${boardHTML(after, 'mini', cfg.flip)}
+      <div class="row"><span class="san">${esc(k.san)}</span><span class="pct">${pctI(k.n / node.n)}%</span></div>
+      ${scoreBar(k)}
+      <div class="row">${badges.map(b => `<span class="badge ${b[0]}">${b[1]}</span>`).join('')}${k.ev != null ? `<span class="eval small" style="width:auto">${myEv(k.ev)}</span>` : ''}</div>
+      <div class="small">${k.n} партий · мой счёт ${pctI(s)}%</div></button>`;
+  }).join('') + '</div>';
+  $('next').querySelectorAll('.card').forEach(c => c.addEventListener('click', () => {
+    const x = shown[+c.dataset.k];
+    cfg.path = cfg.path.concat({ uci: x.uci, san: x.k ? x.k.san : node.best.san });
+    render();
+  }));
+}
+
+// Lists of problem lines over the whole filtered tree
+let probLists = { lose: [], errs: [] };
+function renderProblems(tree) {
+  const lose = [], errs = [];
+  const walk = (node, path, depth) => {
+    if (depth > 0 && depth <= 24 && node.n >= 6) {
+      const s = score(node);
+      if (s < 0.45) lose.push({ path, n: node.n, s, def: node.n * (0.5 - s) });
+    }
+    let tot = 0, bad = 0;
+    for (const k of node.kids.values()) if (k.mine) { tot += k.n; bad += k.j[2] + k.j[3]; }
+    if (tot >= 4 && bad / tot >= 0.3) errs.push({ path, n: tot, bad, best: node.best });
+    for (const [uci, k] of node.kids) if (k.n >= 4) walk(k, path.concat({ uci, san: k.san }), depth + 1);
+  };
+  walk(tree, [], 0);
+  // drop a line if a deeper line inside it is also in the list (keeps the most specific branch)
+  const prune = list => {
+    const key = p => p.map(m => m.uci).join(',');
+    const top = list.slice(0, 14), keys = top.map(x => key(x.path));
+    return top.filter((x, i) => !keys.some((k, j) => j !== i && k.length > keys[i].length && k.startsWith(keys[i] + ','))).slice(0, 8);
+  };
+  lose.sort((a, b) => b.def - a.def);
+  errs.sort((a, b) => b.bad - a.bad || b.bad / b.n - a.bad / a.n);
+  probLists = { lose: prune(lose), errs: prune(errs) };
+  const item = (list, i, txt) => `<button data-l="${list}" data-i="${i}"><span class="ln">${esc(lineTxt(probLists[list][i].path) || 'Начальная позиция')}</span><br><span class="stat">${txt}</span></button>`;
+  const col = cfg.myColor === 'white' ? 'белыми' : 'чёрными';
+  $('problems').innerHTML = `<h2>Проблемные ветки (${col})</h2><div class="cols">
+    <div><h3>Где я чаще проигрываю</h3><div class="plist">${probLists.lose.map((x, i) => item('lose', i, `${x.n} партий · мой счёт ${pctI(x.s)}%`)).join('') || '<div class="stat">Нет веток со счётом ниже 45% (от 6 партий).</div>'}</div></div>
+    <div><h3>Где я чаще ошибаюсь своим ходом</h3><div class="plist">${probLists.errs.map((x, i) => item('errs', i, `ошибка или зевок в ${x.bad} из ${x.n}${x.best ? ' · Stockfish: ' + esc(x.best.san) : ''}`)).join('') || '<div class="stat">Нет позиций с частыми ошибками.</div>'}</div></div>
+  </div>`;
+}
+$('problems').addEventListener('click', e => {
+  const b = e.target.closest('button[data-l]'); if (!b) return;
+  cfg.path = probLists[b.dataset.l][+b.dataset.i].path.slice();
+  render(); window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+
+$('minebtn').addEventListener('click', () => {
+  if (cfg.db === 'mine') cfg.db = store.get('db_prev', 'lichess');
+  else { store.set('db_prev', cfg.db); cfg.db = 'mine'; cfg.flip = cfg.myColor === 'black'; }
+  $('db').value = cfg.db; store.set('db', cfg.db); render();
+});
+$('minebar').addEventListener('change', () => {
+  const colorChanged = $('mycolor').value !== cfg.myColor;
+  cfg.myColor = $('mycolor').value; cfg.myPeriod = $('myperiod').value;
+  store.set('mycolor', cfg.myColor); store.set('myperiod', cfg.myPeriod);
+  if (colorChanged) cfg.flip = cfg.myColor === 'black';
+  render();
+});
+
 // ---------- controls ----------
 $('path').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -454,6 +645,18 @@ const fmtD = d => d ? new Date(d).toLocaleDateString('ru-RU') : '—';
 const status = (t, cls = '') => { $('sb-status').className = 'stat ' + cls; $('sb-status').innerHTML = t; };
 
 let sb = null, summary = [], stopFlag = false;
+
+// Read access to my analysed games for the "my games" tree (first script listens to 'mygames-changed')
+window.MyGames = {
+  ready: false,
+  user: () => ($('sb-user').value.trim() || lsGet('sb_user', '')).toLowerCase(),
+  async load(user) {
+    const { data, error } = await sb.rpc('chess_my_games', { p_lichess_user: user, p_max_ply: 30 });
+    if (error) throw new Error('Supabase: ' + error.message);
+    return data || [];
+  }
+};
+const myGamesChanged = () => document.dispatchEvent(new Event('mygames-changed'));
 try {
   sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, storageKey: 'ot_sb_auth' } });
 } catch (e) { status('Не удалось загрузить Supabase: ' + esc(e.message), 'err'); }
@@ -463,6 +666,7 @@ $('saveopen').addEventListener('click', () => {
 });
 
 $('sb-user').value = lsGet('sb_user', '');
+$('sb-user').addEventListener('change', () => { lsSet('sb_user', $('sb-user').value.trim()); myGamesChanged(); });
 $('sb-period').addEventListener('change', () => {
   const c = $('sb-period').value === 'custom';
   $('sb-fromw').hidden = !c; $('sb-tow').hidden = !c;
@@ -482,11 +686,12 @@ async function refreshAuth() {
   if (!sb) return;
   const { data: { session } } = await sb.auth.getSession();
   $('sb-login').hidden = !!session; $('sb-who').hidden = !session; $('sb-form').hidden = !session;
-  if (!session) return;
+  if (!session) { if (window.MyGames.ready) { window.MyGames.ready = false; myGamesChanged(); } return; }
   $('sb-whotext').textContent = 'Вход: ' + session.user.email;
   const { data: ok, error } = await sb.rpc('chess_is_admin');
   if (error || !ok) { $('sb-form').hidden = true; $('sb-whotext').innerHTML += ' <span class="err">— нет прав на запись в chess</span>'; return; }
-  prefillUser();
+  await prefillUser();
+  if (!window.MyGames.ready) { window.MyGames.ready = true; myGamesChanged(); }
   loadSummary();
 }
 
@@ -600,6 +805,7 @@ $('sb-go').addEventListener('click', async () => {
     if (runId) await sb.rpc('chess_import_finish', { p_run_id: runId, p_games_loaded: saved, p_error: err });
     $('sb-go').disabled = false; $('sb-stop').hidden = true;
     loadSummary();
+    myGamesChanged();
   }
 });
 
