@@ -79,6 +79,18 @@ h3{font-size:15px;margin:0 0 8px}
 .plist{display:grid;gap:6px}
 .plist button{text-align:left;width:100%;min-height:0;line-height:1.4}
 .plist .ln{font-weight:600}
+.tabs{display:flex;gap:6px;padding:10px max(4vw,14px) 0}
+.tabs button{border-radius:20px}
+.tabs button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.erbar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:end;margin:0 0 10px}
+.erbar label{display:grid;gap:2px;font-size:13px;color:var(--mut)}
+.board.play div{cursor:pointer}
+.board .sel::after{content:"";position:absolute;inset:0;background:rgba(20,120,60,.55)}
+.board .hint::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 4px #3b5bdb}
+.ermsg{margin:12px 0;padding:10px 12px;border-radius:10px;border:1px solid var(--line)}
+.ermsg.good{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,transparent)}
+.ermsg.bad{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .savebox .row2{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
 .savebox .row2 label{display:grid;gap:2px}
 .savebox table{border-collapse:collapse;font-size:13px}
@@ -100,6 +112,10 @@ h3{font-size:15px;margin:0 0 8px}
     <button id="saveopen">💾 Сохранить данные</button>
   </div>
 </header>
+<nav class="tabs" id="tabs">
+  <button data-tab="tree" class="on">🌳 Дерево дебютов</button>
+  <button data-tab="errors">🎯 Мои ошибки</button>
+</nav>
 <details class="set" id="settings">
   <summary>Настройки: токен, база, рейтинг, контроль</summary>
   <div>
@@ -148,7 +164,7 @@ h3{font-size:15px;margin:0 0 8px}
     </div>
   </div>
 </details>
-<main>
+<main id="treemain">
   <div id="minebar" hidden>
     <label>Я играю <select id="mycolor"><option value="white">белыми</option><option value="black">чёрными</option></select></label>
     <label>Период <select id="myperiod"><option value="0">весь</option><option value="12">12 мес.</option><option value="6">6 мес.</option><option value="3">3 мес.</option><option value="1">1 мес.</option></select></label>
@@ -166,6 +182,36 @@ h3{font-size:15px;margin:0 0 8px}
   <h2 id="nexttitle">Следующие ходы</h2>
   <div id="next"></div>
   <div id="problems"></div>
+</main>
+<main id="errmain" hidden>
+  <div class="erbar">
+    <label>Цвет<select id="er-color"><option value="">любой</option><option value="white">белые</option><option value="black">чёрные</option></select></label>
+    <label>Тип ошибки<select id="er-kind">
+      <option value="">все ошибки и зевки</option>
+      <option value="blunder">только зевки</option>
+      <option value="hung">зевнул материал</option>
+      <option value="missed">не наказал зевок соперника</option>
+      <option value="mate">мат: пропустил или допустил</option>
+    </select></label>
+    <label>Стадия<select id="er-phase"><option value="">любая</option><option value="opening">дебют</option><option value="middlegame">миттельшпиль</option><option value="endgame">эндшпиль</option></select></label>
+    <label>Период<select id="er-period"><option value="0">весь</option><option value="6">6 мес.</option><option value="3">3 мес.</option><option value="1">1 мес.</option></select></label>
+    <label>Порядок<select id="er-order"><option value="smart">новые и нерешённые</option><option value="retry">повтор неудачных</option><option value="random">случайно</option></select></label>
+  </div>
+  <div id="er-stats" class="stat"></div>
+  <section class="top" style="margin-top:12px">
+    <div id="er-board"></div>
+    <div>
+      <p class="opening" id="er-title">Мои ошибки</p>
+      <div id="er-meta" class="stat"></div>
+      <div id="er-msg"></div>
+      <div class="tools">
+        <button id="er-hint">Подсказка</button>
+        <button id="er-show">Показать ответ</button>
+        <button id="er-next">Следующая →</button>
+      </div>
+      <div id="er-info"></div>
+    </div>
+  </section>
 </main>
 <footer>Данные: <a href="https://lichess.org/api#tag/Opening-Explorer">Lichess Opening Explorer</a> и облачная оценка Lichess. Фигуры cburnett — Colin M.L. Burnett, <a href="https://www.gnu.org/licenses/gpl-2.0.txt">GPLv2+</a>.</footer>
 <script>
@@ -624,9 +670,11 @@ $('back').addEventListener('click', () => { cfg.path = cfg.path.slice(0, -1); re
 $('reset').addEventListener('click', () => { cfg.path = []; render(); });
 $('flip').addEventListener('click', () => { cfg.flip = !cfg.flip; render(); });
 document.addEventListener('keydown', e => {
-  if (e.target.matches('input,select')) return;
+  if (e.target.matches('input,select') || document.body.dataset.tab === 'errors') return;
   if (e.key === 'ArrowLeft') { cfg.path = cfg.path.slice(0, -1); render(); }
 });
+// helpers for the errors trainer script
+window.ChessKit = { apply, norm, pieceImg, esc, roughSan, sq, name, isW, FILES };
 render();
 }
 </script>
@@ -650,6 +698,11 @@ let sb = null, summary = [], stopFlag = false;
 window.MyGames = {
   ready: false,
   user: () => ($('sb-user').value.trim() || lsGet('sb_user', '')).toLowerCase(),
+  async rpc(fn, args) {
+    const { data, error } = await sb.rpc(fn, args);
+    if (error) throw new Error('Supabase: ' + error.message);
+    return data;
+  },
   async load(user) {
     const { data, error } = await sb.rpc('chess_my_games', { p_lichess_user: user, p_max_ply: 30 });
     if (error) throw new Error('Supabase: ' + error.message);
@@ -810,6 +863,199 @@ $('sb-go').addEventListener('click', async () => {
 });
 
 if (sb) { sb.auth.onAuthStateChange(() => setTimeout(refreshAuth, 0)); refreshAuth(); }
+}
+</script>
+<script>
+{
+// ---------- tabs ----------
+const $ = id => document.getElementById(id);
+const TREE_ONLY = ['settings', 'treemain', 'back', 'reset', 'flip', 'minebtn'];
+function setTab(tab) {
+  document.body.dataset.tab = tab;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  TREE_ONLY.forEach(id => { $(id).hidden = tab === 'errors'; });
+  $('errmain').hidden = tab !== 'errors';
+  if (location.hash !== (tab === 'errors' ? '#errors' : '')) history.replaceState(null, '', tab === 'errors' ? '#errors' : location.pathname);
+  if (tab === 'errors') Trainer.open();
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) setTab(b.dataset.tab); });
+
+// ---------- errors trainer: positions where I made a mistake/blunder, find the Stockfish move ----------
+const K = window.ChessKit;
+const lsGet = (k, d) => { try { return localStorage.getItem('ot_er_' + k) ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem('ot_er_' + k, v); } catch {} };
+const FILTERS = ['color', 'kind', 'phase', 'period', 'order'];
+FILTERS.forEach(f => { $('er-' + f).value = lsGet(f, $('er-' + f).value); });
+
+function fromFen(f) {
+  const [pos, side, castle, ep, half, full] = f.split(' ');
+  const b = Array(64).fill('');
+  pos.split('/').forEach((row, ri) => {
+    let x = 0;
+    for (const ch of row) { if (/\d/.test(ch)) x += +ch; else { b[(7 - ri) * 8 + x] = ch; x++; } }
+  });
+  return { b, white: side === 'w', castle, ep, half: +half, full: +full };
+}
+// eval (white POV) from my side
+function myEv(cp, color) {
+  if (cp == null) return '?';
+  const v = color === 'white' ? cp : -cp;
+  if (Math.abs(v) >= 9000) return v > 0 ? 'мат у меня' : 'мат мне';
+  return (v > 0 ? '+' : '') + (v / 100).toFixed(1);
+}
+const isMate = e => e.am || (e.bs || '').includes('#') || Math.abs(e.eb) >= 9000;
+
+const Trainer = {
+  all: null, queue: [], idx: 0, cur: null, st: null, sel: null, tries: 0, hint: false, done: false, view: null, loading: false,
+
+  async open() {
+    if (this.all || this.loading) return this.all && !this.cur && this.next();
+    const M = window.MyGames;
+    if (!M || !M.ready || !M.user()) { this.msg('Войдите в панели «💾 Сохранить данные» (вкладка «Дерево дебютов») и укажите ник Lichess.', 'bad'); return; }
+    this.loading = true; this.msg('Загружаю мои ошибки…');
+    try { this.all = await M.rpc('chess_my_errors', { p_lichess_user: M.user() }); }
+    catch (e) { this.msg(K.esc(e.message), 'bad'); return; }
+    finally { this.loading = false; }
+    this.rebuild();
+  },
+
+  rebuild() {
+    if (!this.all) return;
+    const f = Object.fromEntries(FILTERS.map(k => [k, $('er-' + k).value]));
+    let since = '';
+    if (+f.period) { const d = new Date(); d.setMonth(d.getMonth() - +f.period); since = d.toISOString().slice(0, 10); }
+    let q = this.all.filter(e =>
+      (!f.color || e.c === f.color) && (!f.phase || e.ph === f.phase) && (!since || e.d >= since) &&
+      (!f.kind || (f.kind === 'blunder' && e.j === 'blunder') || (f.kind === 'hung' && e.h) || (f.kind === 'missed' && e.mp) || (f.kind === 'mate' && isMate(e))));
+    const rank = e => e.t === 0 ? 0 : e.ls === false ? 1 : 2;
+    if (f.order === 'smart') q = q.map((e, i) => [e, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+    else if (f.order === 'retry') q = q.filter(e => e.t > 0).sort((a, b) => (a.ls === false ? 0 : 1) - (b.ls === false ? 0 : 1) || (a.ok / a.t) - (b.ok / b.t));
+    else { for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; } }
+    this.queue = q; this.idx = -1;
+    this.stats();
+    this.next();
+  },
+
+  stats() {
+    const q = this.queue, tried = q.filter(e => e.t > 0).length, ok = q.filter(e => e.ls === true).length;
+    $('er-stats').textContent = q.length
+      ? `В выборке ${q.length} позиций · пробовал ${tried} · решено (последняя попытка) ${ok}`
+      : 'Под эти фильтры позиций нет.';
+  },
+
+  next() {
+    this.idx++;
+    const e = this.queue[this.idx];
+    if (!e) {
+      this.cur = null; $('er-board').innerHTML = ''; $('er-meta').innerHTML = ''; $('er-info').innerHTML = '';
+      $('er-title').textContent = 'Мои ошибки';
+      this.msg(this.queue.length ? 'Выборка пройдена. Смените фильтры или порядок.' : 'Позиций нет.');
+      return;
+    }
+    Object.assign(this, { cur: e, st: fromFen(e.f), sel: null, tries: 0, hint: false, done: false, view: null });
+    const moveNo = Math.ceil(e.p / 2);
+    $('er-title').textContent = `Ход ${e.c === 'white' ? 'белых' : 'чёрных'} — найди лучший`;
+    const tags = [e.j === 'blunder' ? 'зевок' : 'ошибка', { opening: 'дебют', middlegame: 'миттельшпиль', endgame: 'эндшпиль' }[e.ph]];
+    if (e.mp) tags.push('соперник перед этим зевнул');
+    if (e.t) tags.push(`пробовал ${e.t}, решил ${e.ok}`);
+    $('er-meta').innerHTML = `${K.esc(e.o || '')} · ход ${moveNo} · ${e.d} · партию ${({ win: 'выиграл', draw: 'свёл вничью', loss: 'проиграл' })[e.r]}<div class="tags">${tags.map(t => `<span class="badge b-unk">${K.esc(t)}</span>`).join('')}</div>`;
+    $('er-info').innerHTML = '';
+    this.msg(`Оценка позиции: <b>${myEv(e.eb, e.c)}</b> для тебя. В партии здесь был сделан неудачный ход.`);
+    this.draw();
+  },
+
+  msg(html, cls = '') { $('er-msg').innerHTML = `<div class="ermsg ${cls}">${html}</div>`; },
+
+  draw(state = this.st, last = null) {
+    const flip = this.cur && this.cur.c === 'black', b = state.b;
+    const hintSq = this.hint && !this.done ? K.sq(this.cur.bu.slice(0, 2)) : -1;
+    let h = '';
+    for (let vr = 0; vr < 8; vr++) for (let vf = 0; vf < 8; vf++) {
+      const r = flip ? vr : 7 - vr, f = flip ? 7 - vf : vf, i = r * 8 + f;
+      let cls = (r + f) % 2 ? 'l' : 'd';
+      if (last && last.includes(i)) cls += ' h';
+      if (this.sel === i) cls += ' sel';
+      if (hintSq === i) cls += ' hint';
+      let coords = '';
+      if (vf === 0) coords += `<span class="c cr">${r + 1}</span>`;
+      if (vr === 7) coords += `<span class="c cf">${K.FILES[f]}</span>`;
+      h += `<div class="${cls}" data-i="${i}">${coords}${b[i] ? K.pieceImg(b[i]) : ''}</div>`;
+    }
+    $('er-board').innerHTML = `<div class="board big${this.done ? '' : ' play'}">${h}</div>`;
+  },
+
+  mine(p) { return p && (K.isW(p) === (this.cur.c === 'white')); },
+
+  click(i) {
+    if (!this.cur || this.done) return;
+    const p = this.st.b[i];
+    if (this.sel == null) { if (this.mine(p)) { this.sel = i; this.draw(); } return; }
+    if (i === this.sel) { this.sel = null; this.draw(); return; }
+    const selP = this.st.b[this.sel].toUpperCase();
+    // own piece: reselect, except king -> own rook (castling by clicking the rook)
+    if (this.mine(p) && !(selP === 'K' && p.toUpperCase() === 'R')) { this.sel = i; this.draw(); return; }
+    let uci = K.norm(this.st, K.name(this.sel) + K.name(i));
+    const toRank = Math.floor(i / 8);
+    if (selP === 'P' && (toRank === 7 || toRank === 0)) uci += 'q';
+    this.sel = null;
+    this.answer(uci);
+  },
+
+  answer(uci) {
+    const e = this.cur;
+    if (uci.slice(0, 4) === e.bu.slice(0, 4)) {
+      this.finish(true, `✓ Верно: <b>${K.esc(e.bs)}</b>!`);
+      return;
+    }
+    this.tries++;
+    const san = K.roughSan(this.st, uci);
+    if (uci.slice(0, 4) === e.u.slice(0, 4)) this.msg(`✗ <b>${K.esc(san)}</b> — это и есть ход из партии. ${this.tries < 2 ? 'Попробуй ещё.' : ''}`, 'bad');
+    else this.msg(`✗ <b>${K.esc(san)}</b> — не лучший ход. ${this.tries < 2 ? 'Попробуй ещё раз.' : ''}`, 'bad');
+    if (this.tries >= 2) this.finish(false, `✗ <b>${K.esc(san)}</b> — снова мимо. Лучший ход: <b>${K.esc(e.bs)}</b>.`);
+    else this.draw();
+  },
+
+  finish(solved, head) {
+    const e = this.cur;
+    this.done = true;
+    solved = solved && !this.hint;
+    this.record(solved);
+    this.msg(head + (this.hint && solved === false && head.startsWith('✓') ? ' (с подсказкой)' : ''), head.startsWith('✓') ? 'good' : 'bad');
+    const link = `https://lichess.org/${e.g}/${e.c}#${e.p - 1}`;
+    $('er-info').innerHTML = `<p class="stat">В партии было сыграно <b>${K.esc(e.s)}</b>: оценка ${myEv(e.eb, e.c)} → <b>${myEv(e.ea, e.c)}</b>.
+      ${e.h ? 'После этого хода у соперника было выгодное взятие.' : ''}${e.am ? ' После него у соперника был форсированный мат.' : ''}
+      ${e.mp ? ' Перед этим соперник сам зевнул — здесь можно было его наказать.' : ''}</p>
+      <div class="tools"><button data-v="best">Ход Stockfish: ${K.esc(e.bs)}</button><button data-v="mine">Ход в партии: ${K.esc(e.s)}</button><button data-v="pos">Исходная позиция</button></div>
+      <p class="stat"><a href="${link}" target="_blank" rel="noopener">Открыть партию на Lichess</a></p>`;
+    this.show('best');
+  },
+
+  show(v) {
+    const e = this.cur;
+    if (v === 'pos') return this.draw(this.st);
+    const uci = v === 'best' ? e.bu : e.u;
+    const after = K.apply(this.st, uci);
+    this.draw(after, after.last);
+  },
+
+  async record(solved) {
+    const e = this.cur;
+    e.t++; if (solved) e.ok++; e.ls = solved;
+    this.stats();
+    try { await window.MyGames.rpc('chess_puzzle_attempt', { p_lichess_user: window.MyGames.user(), p_game_id: e.g, p_ply: e.p, p_solved: solved }); }
+    catch (err) { $('er-stats').textContent += ' · не удалось сохранить попытку: ' + err.message; }
+  }
+};
+
+$('er-board').addEventListener('click', ev => { const d = ev.target.closest('[data-i]'); if (d) Trainer.click(+d.dataset.i); });
+$('er-info').addEventListener('click', ev => { const b = ev.target.closest('button[data-v]'); if (b) Trainer.show(b.dataset.v); });
+$('er-hint').addEventListener('click', () => { if (Trainer.cur && !Trainer.done) { Trainer.hint = true; Trainer.draw(); Trainer.msg('Подсказка: фигура, которой надо ходить, обведена синим.'); } });
+$('er-show').addEventListener('click', () => { if (Trainer.cur && !Trainer.done) Trainer.finish(false, `Лучший ход: <b>${K.esc(Trainer.cur.bs)}</b>.`); });
+$('er-next').addEventListener('click', () => Trainer.next());
+FILTERS.forEach(f => $('er-' + f).addEventListener('change', () => { lsSet(f, $('er-' + f).value); Trainer.rebuild(); }));
+document.addEventListener('mygames-changed', () => { Trainer.all = null; Trainer.cur = null; if (document.body.dataset.tab === 'errors') Trainer.open(); });
+
+setTab(location.hash === '#errors' ? 'errors' : 'tree');
 }
 </script>
 </body>
