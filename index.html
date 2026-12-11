@@ -192,9 +192,11 @@ h3{font-size:15px;margin:0 0 8px}
       <option value="hung">зевнул материал</option>
       <option value="missed">не наказал зевок соперника</option>
       <option value="mate">мат: пропустил или допустил</option>
+      <option value="repeat">🔁 повторяющиеся ошибки в дебюте</option>
     </select></label>
-    <label>Стадия<select id="er-phase"><option value="">любая</option><option value="opening">дебют</option><option value="middlegame">миттельшпиль</option><option value="endgame">эндшпиль</option></select></label>
+    <label>Стадия<select id="er-phase"><option value="">любая</option><option value="opening">дебют</option><option value="middlegame">миттельшпиль</option><option value="endgame">эндшпиль</option><option value="pawn">пешечный эндшпиль</option></select></label>
     <label>Период<select id="er-period"><option value="0">весь</option><option value="6">6 мес.</option><option value="3">3 мес.</option><option value="1">1 мес.</option></select></label>
+    <button id="er-repeat" title="Позиции в первых 12 ходах, где я ошибался 2 раза и больше">🔁 Мои повторяющиеся ошибки</button>
     <label>Порядок<select id="er-order"><option value="smart">новые и нерешённые</option><option value="retry">повтор неудачных</option><option value="random">случайно</option></select></label>
   </div>
   <div id="er-stats" class="stat"></div>
@@ -903,6 +905,9 @@ function myEv(cp, color) {
   if (Math.abs(v) >= 9000) return v > 0 ? 'мат у меня' : 'мат мне';
   return (v > 0 ? '+' : '') + (v / 100).toFixed(1);
 }
+// position key without move counters
+const posKey = f => f.split(' ').slice(0, 4).join(' ');
+const isRepeat = e => e.re >= 2 && e.p <= 24;
 const isMate = e => e.am || (e.bs || '').includes('#') || Math.abs(e.eb) >= 9000;
 
 const Trainer = {
@@ -925,10 +930,20 @@ const Trainer = {
     let since = '';
     if (+f.period) { const d = new Date(); d.setMonth(d.getMonth() - +f.period); since = d.toISOString().slice(0, 10); }
     let q = this.all.filter(e =>
-      (!f.color || e.c === f.color) && (!f.phase || e.ph === f.phase) && (!since || e.d >= since) &&
-      (!f.kind || (f.kind === 'blunder' && e.j === 'blunder') || (f.kind === 'hung' && e.h) || (f.kind === 'missed' && e.mp) || (f.kind === 'mate' && isMate(e))));
+      (!f.color || e.c === f.color) && (!since || e.d >= since) &&
+      (!f.phase || (f.phase === 'pawn' ? e.pc === 0 : e.ph === f.phase)) &&
+      (!f.kind || (f.kind === 'blunder' && e.j === 'blunder') || (f.kind === 'hung' && e.h) || (f.kind === 'missed' && e.mp) ||
+       (f.kind === 'mate' && isMate(e)) || (f.kind === 'repeat' && isRepeat(e))));
+    // repeated errors: one puzzle per position (newest occurrence), most frequent first
+    if (f.kind === 'repeat') {
+      const seen = new Set();
+      q = q.filter(e => { const k = posKey(e.f); if (seen.has(k)) return false; seen.add(k); return true; })
+           .sort((a, b) => b.re - a.re || b.re / b.rc - a.re / a.rc);
+      if (f.order === 'smart') q = q.map((e, i) => [e, i]).sort((a, b) => (a[0].ls === true) - (b[0].ls === true) || a[1] - b[1]).map(x => x[0]);
+    }
     const rank = e => e.t === 0 ? 0 : e.ls === false ? 1 : 2;
-    if (f.order === 'smart') q = q.map((e, i) => [e, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+    if (f.kind === 'repeat' && f.order === 'smart') { /* already ordered above */ }
+    else if (f.order === 'smart') q = q.map((e, i) => [e, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
     else if (f.order === 'retry') q = q.filter(e => e.t > 0).sort((a, b) => (a.ls === false ? 0 : 1) - (b.ls === false ? 0 : 1) || (a.ok / a.t) - (b.ok / b.t));
     else { for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; } }
     this.queue = q; this.idx = -1;
@@ -957,8 +972,9 @@ const Trainer = {
     $('er-title').textContent = `Ход ${e.c === 'white' ? 'белых' : 'чёрных'} — найди лучший`;
     const tags = [e.j === 'blunder' ? 'зевок' : 'ошибка', { opening: 'дебют', middlegame: 'миттельшпиль', endgame: 'эндшпиль' }[e.ph]];
     if (e.mp) tags.push('соперник перед этим зевнул');
+    if (e.pc === 0) tags.push('пешечный эндшпиль');
     if (e.t) tags.push(`пробовал ${e.t}, решил ${e.ok}`);
-    $('er-meta').innerHTML = `${K.esc(e.o || '')} · ход ${moveNo} · ${e.d} · партию ${({ win: 'выиграл', draw: 'свёл вничью', loss: 'проиграл' })[e.r]}<div class="tags">${tags.map(t => `<span class="badge b-unk">${K.esc(t)}</span>`).join('')}</div>`;
+    $('er-meta').innerHTML = `${K.esc(e.o || '')} · ход ${moveNo} · ${e.d} · партию ${({ win: 'выиграл', draw: 'свёл вничью', loss: 'проиграл' })[e.r]}<div class="tags">${isRepeat(e) ? `<span class="badge b-bad">🔁 ошибался здесь ${e.re} ${e.re % 10 >= 2 && e.re % 10 <= 4 && (e.re % 100 < 12 || e.re % 100 > 14) ? 'раза' : 'раз'} из ${e.rc}</span>` : ''}${tags.map(t => `<span class="badge b-unk">${K.esc(t)}</span>`).join('')}</div>`;
     $('er-info').innerHTML = '';
     this.msg(`Оценка позиции: <b>${myEv(e.eb, e.c)}</b> для тебя. В партии здесь был сделан неудачный ход.`);
     this.draw();
@@ -1052,6 +1068,10 @@ $('er-info').addEventListener('click', ev => { const b = ev.target.closest('butt
 $('er-hint').addEventListener('click', () => { if (Trainer.cur && !Trainer.done) { Trainer.hint = true; Trainer.draw(); Trainer.msg('Подсказка: фигура, которой надо ходить, обведена синим.'); } });
 $('er-show').addEventListener('click', () => { if (Trainer.cur && !Trainer.done) Trainer.finish(false, `Лучший ход: <b>${K.esc(Trainer.cur.bs)}</b>.`); });
 $('er-next').addEventListener('click', () => Trainer.next());
+$('er-repeat').addEventListener('click', () => {
+  Object.entries({ kind: 'repeat', phase: '', color: '', period: '0', order: 'smart' }).forEach(([k, v]) => { $('er-' + k).value = v; lsSet(k, v); });
+  Trainer.rebuild();
+});
 FILTERS.forEach(f => $('er-' + f).addEventListener('change', () => { lsSet(f, $('er-' + f).value); Trainer.rebuild(); }));
 document.addEventListener('mygames-changed', () => { Trainer.all = null; Trainer.cur = null; if (document.body.dataset.tab === 'errors') Trainer.open(); });
 
