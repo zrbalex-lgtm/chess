@@ -1364,10 +1364,11 @@ function draw() {
     }
     for (const m of n.merges) if (m.to.pos) group.add(branch(n.pos, m.to.pos, 0, '#7a7a7a', true));
     if (!n.tex || n.texEv !== n.ev) { if (n.tex) n.tex.dispose(); n.tex = boardTexture(n); n.texEv = n.ev; }
-    const mat = new THREE.SpriteMaterial({ map: n.tex, transparent: true, alphaTest: 0.1, opacity: selected && !onPath.has(n) ? 0.35 : 1 });
+    // boards ignore depth so branches never cover them; transparent sprites are sorted back to front among themselves
+    const mat = new THREE.SpriteMaterial({ map: n.tex, transparent: true, depthTest: false, depthWrite: false, opacity: selected && !onPath.has(n) ? 0.35 : 1 });
     const sp = new THREE.Sprite(mat);
     const sc = BOARD * (onPath.has(n) && n === selected ? 1.35 : 1);
-    sp.scale.set(sc, sc * 1.25, 1); sp.position.copy(n.pos); sp.userData.node = n;
+    sp.scale.set(sc, sc * 1.25, 1); sp.position.copy(n.pos); sp.userData.node = n; sp.renderOrder = 10;
     group.add(sp); sprites.push(sp);
   }
   legend();
