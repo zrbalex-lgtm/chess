@@ -91,6 +91,17 @@ h3{font-size:15px;margin:0 0 8px}
 .ermsg.good{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,transparent)}
 .ermsg.bad{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent)}
 .tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+#t3-wrap{position:relative;height:min(80vh,780px);border-radius:14px;overflow:hidden;margin-top:10px;
+  background:radial-gradient(ellipse at 50% 85%,light-dark(#e9f0dc,#25301f),light-dark(#c9dcc0,#141a13))}
+#t3-canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#t3-card{position:absolute;left:12px;bottom:12px;width:min(320px,calc(100% - 24px));max-height:70%;overflow:auto;background:var(--card);
+  border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18)}
+#t3-card h3{margin:0 24px 4px 0;font-size:16px}
+#t3-card .x{position:absolute;top:6px;right:6px;min-height:0;padding:2px 8px;border:0;background:none;font-size:18px}
+#t3-legend{position:absolute;top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+#t3-legend span{background:color-mix(in srgb,var(--card) 85%,transparent);border-radius:14px;padding:2px 10px;font-size:13px;display:flex;align-items:center;gap:6px}
+#t3-legend i{width:18px;height:6px;border-radius:3px;display:inline-block}
+#t3-hint{position:absolute;right:12px;bottom:12px;font-size:12px;color:var(--mut);pointer-events:none}
 .savebox .row2{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
 .savebox .row2 label{display:grid;gap:2px}
 .savebox table{border-collapse:collapse;font-size:13px}
@@ -115,6 +126,7 @@ h3{font-size:15px;margin:0 0 8px}
 <nav class="tabs" id="tabs">
   <button data-tab="tree" class="on">🌳 Дерево дебютов</button>
   <button data-tab="errors">🎯 Мои ошибки</button>
+  <button data-tab="tree3d">🌲 3D-дерево</button>
 </nav>
 <details class="set" id="settings">
   <summary>Настройки: токен, база, рейтинг, контроль</summary>
@@ -214,6 +226,24 @@ h3{font-size:15px;margin:0 0 8px}
       <div id="er-info"></div>
     </div>
   </section>
+</main>
+<main id="t3main" hidden>
+  <div class="erbar">
+    <label>Я играю<select id="t3-color"><option value="white">белыми</option><option value="black">чёрными</option></select></label>
+    <label>Начать с<select id="t3-start"><option value="tree">позиции из «Дерева дебютов»</option><option value="root">начальной позиции</option></select></label>
+    <label>Ходов в развилке<select id="t3-k"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+    <label>Глубина, полуходов<select id="t3-depth"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></label>
+    <label>Ходы соперника<select id="t3-opp"><option value="pop">самые частые</option><option value="best">сильнейшие</option></select></label>
+    <button id="t3-go">Построить</button>
+    <button id="t3-stop" hidden>Стоп</button>
+  </div>
+  <div id="t3-status" class="stat"></div>
+  <div id="t3-wrap">
+    <canvas id="t3-canvas" aria-label="Трёхмерное дерево вариантов"></canvas>
+    <div id="t3-legend"></div>
+    <div id="t3-hint">Крутите дерево, приближайте колесом или щипком, нажимайте на позиции</div>
+    <aside id="t3-card" hidden></aside>
+  </div>
 </main>
 <footer>Данные: <a href="https://lichess.org/api#tag/Opening-Explorer">Lichess Opening Explorer</a> и облачная оценка Lichess. Фигуры cburnett — Colin M.L. Burnett, <a href="https://www.gnu.org/licenses/gpl-2.0.txt">GPLv2+</a>.</footer>
 <script>
@@ -672,11 +702,12 @@ $('back').addEventListener('click', () => { cfg.path = cfg.path.slice(0, -1); re
 $('reset').addEventListener('click', () => { cfg.path = []; render(); });
 $('flip').addEventListener('click', () => { cfg.flip = !cfg.flip; render(); });
 document.addEventListener('keydown', e => {
-  if (e.target.matches('input,select') || document.body.dataset.tab === 'errors') return;
+  if (e.target.matches('input,select') || (document.body.dataset.tab || 'tree') !== 'tree') return;
   if (e.key === 'ArrowLeft') { cfg.path = cfg.path.slice(0, -1); render(); }
 });
 // helpers for the errors trainer script
-window.ChessKit = { apply, norm, pieceImg, esc, roughSan, sq, name, isW, FILES };
+window.ChessKit = { apply, norm, pieceImg, esc, roughSan, sq, name, isW, FILES, initial, fen,
+  getPath: () => cfg.path.slice(), setPath: p => { cfg.path = p.slice(); render(); } };
 render();
 }
 </script>
@@ -875,11 +906,15 @@ const TREE_ONLY = ['settings', 'treemain', 'back', 'reset', 'flip', 'minebtn'];
 function setTab(tab) {
   document.body.dataset.tab = tab;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  TREE_ONLY.forEach(id => { $(id).hidden = tab === 'errors'; });
+  TREE_ONLY.forEach(id => { $(id).hidden = tab !== 'tree'; });
   $('errmain').hidden = tab !== 'errors';
-  if (location.hash !== (tab === 'errors' ? '#errors' : '')) history.replaceState(null, '', tab === 'errors' ? '#errors' : location.pathname);
+  $('t3main').hidden = tab !== 'tree3d';
+  const hash = tab === 'tree' ? '' : '#' + tab;
+  if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname);
   if (tab === 'errors') Trainer.open();
+  document.dispatchEvent(new CustomEvent('tab-changed', { detail: tab }));
 }
+window.setTab = setTab;
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) setTab(b.dataset.tab); });
 
 // ---------- errors trainer: positions where I made a mistake/blunder, find the Stockfish move ----------
@@ -1075,7 +1110,353 @@ $('er-repeat').addEventListener('click', () => {
 FILTERS.forEach(f => $('er-' + f).addEventListener('change', () => { lsSet(f, $('er-' + f).value); Trainer.rebuild(); }));
 document.addEventListener('mygames-changed', () => { Trainer.all = null; Trainer.cur = null; if (document.body.dataset.tab === 'errors') Trainer.open(); });
 
-setTab(location.hash === '#errors' ? 'errors' : 'tree');
+setTab(['#errors', '#tree3d'].includes(location.hash) ? location.hash.slice(1) : 'tree');
 }
+</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+// ---------- 3D variation tree: best moves for me, popular (or best) replies for the opponent ----------
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const $ = id => document.getElementById(id);
+const CK = window.ChessKit;
+const PALETTE = ['#E0A030', '#2FA39A', '#E2662F', '#B8364A', '#4C7FD0', '#8E5CC2'];
+const LEVEL_H = 3.1, LEVEL_R = 3.6, BOARD = 1.55, MAX_EXPAND = 450;
+const posKey = f => f.split(' ').slice(0, 4).join(' ');
+const ls = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+['color', 'start', 'k', 'depth', 'opp'].forEach(f => { const v = ls('ot_t3_' + f, null); if (v != null) $('t3-' + f).value = v; });
+document.querySelector('#t3main .erbar').addEventListener('change', e => { if (e.target.id) lsSet('ot_' + e.target.id.replace('-', '_'), e.target.value); });
+
+// ---------- Lichess data with cache, retry on 429 ----------
+const cache = new Map();
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let stopFlag = false;
+async function lichess(url, auth) {
+  if (cache.has(url)) return cache.get(url);
+  const token = ls('ot_token', '');
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const r = await fetch(url, { headers: auth && token ? { Authorization: 'Bearer ' + token } : {} });
+    if (r.status === 404) { cache.set(url, null); return null; }
+    if (r.status === 401) throw new Error('Нужен токен Lichess: вставьте его в настройках вкладки «Дерево дебютов».');
+    if (r.status === 429) { status('Lichess просит подождать — пауза 60 секунд…'); await sleep(60000); continue; }
+    if (!r.ok) throw new Error('Lichess: ошибка ' + r.status);
+    const j = await r.json(); cache.set(url, j); return j;
+  }
+  throw new Error('Lichess не отвечает (429). Попробуйте позже.');
+}
+function explorerUrl(fenStr, n) {
+  const rat = ls('ot_ratings', [1400, 1600, 1800]), spd = ls('ot_speeds', ['blitz', 'rapid']);
+  return `https://explorer.lichess.ovh/lichess?variant=standard&speeds=${(spd.length ? spd : ['blitz', 'rapid']).join(',')}` +
+    `&ratings=${(rat.length ? rat : [1600]).join(',')}&fen=${encodeURIComponent(fenStr)}&moves=${Math.max(n, 12)}&topGames=0&recentGames=0`;
+}
+const evalUrl = (fenStr, n) => `https://lichess.org/api/cloud-eval?multiPv=${n}&fen=${encodeURIComponent(fenStr)}`;
+const evNum = pv => pv.mate != null ? (pv.mate > 0 ? 10000 - pv.mate : -10000 - pv.mate) : pv.cp;
+
+// ---------- tree building ----------
+let T = null;   // { nodes: Map key->node, root, color, k, opp }
+
+function newNode(st, line, depth, parent, mv) {
+  const f = CK.fen(st);
+  return { key: posKey(f), fen: f, st, line, depth, parent, kids: [], merges: [], san: mv ? mv.san : '', uci: mv ? mv.uci : '',
+           ev: mv ? mv.ev : null, pop: mv ? mv.pop : null, src: mv ? mv.src : '', expanded: false, dead: false };
+}
+
+// Candidate moves for a node: engine top-K (cloud eval) or the K most played moves (opening explorer)
+async function candidates(node, wantBest, k) {
+  const [ex, ev] = await Promise.all([
+    lichess(explorerUrl(node.fen, k), true).catch(e => { if (/токен/.test(e.message)) throw e; return null; }),
+    lichess(evalUrl(node.fen, Math.min(k, 5)), false).catch(() => null)
+  ]);
+  const total = ex ? ex.white + ex.draws + ex.black : 0;
+  const exMoves = (ex ? ex.moves : []).map(m => ({ ...m, uci: CK.norm(node.st, m.uci), n: m.white + m.draws + m.black }));
+  const sanOf = uci => (exMoves.find(m => m.uci === uci) || {}).san || CK.roughSan(node.st, uci);
+  const popOf = uci => { const m = exMoves.find(x => x.uci === uci); return m && total ? m.n / total : 0; };
+  const engine = new Map();
+  if (ev && ev.pvs) {
+    node.ev = evNum(ev.pvs[0]);
+    ev.pvs.forEach(pv => { const u = CK.norm(node.st, pv.moves.split(' ')[0]); if (!engine.has(u)) engine.set(u, evNum(pv)); });
+  }
+  let list;
+  if (wantBest && engine.size) {
+    list = [...engine.entries()].slice(0, k).map(([uci, e]) => ({ uci, san: sanOf(uci), ev: e, pop: popOf(uci), src: 'engine' }));
+  } else if (wantBest) {
+    // no cloud eval: best score for the side to move among moves played at least a little
+    const w = node.st.white;
+    list = exMoves.filter(m => m.n >= Math.max(10, total * 0.02))
+      .map(m => ({ m, s: ((w ? m.white : m.black) + m.draws / 2) / m.n }))
+      .sort((a, b) => b.s - a.s).slice(0, k)
+      .map(({ m }) => ({ uci: m.uci, san: m.san, ev: engine.get(m.uci) ?? null, pop: m.n / total, src: 'stats' }));
+  } else {
+    list = exMoves.slice(0, k).map(m => ({ uci: m.uci, san: m.san, ev: engine.get(m.uci) ?? null, pop: total ? m.n / total : 0, src: 'popular' }));
+    if (!list.length && engine.size) list = [...engine.entries()].slice(0, k).map(([uci, e]) => ({ uci, san: sanOf(uci), ev: e, pop: 0, src: 'engine' }));
+  }
+  return list;
+}
+
+async function expand(node) {
+  if (node.expanded || node.dead) return;
+  node.expanded = true;
+  const myTurn = (node.st.white ? 'white' : 'black') === T.color;
+  const list = await candidates(node, myTurn || T.opp === 'best', T.k);
+  if (!list.length) { node.dead = true; return; }
+  for (const mv of list) {
+    const st = CK.apply(node.st, mv.uci);
+    const key = posKey(CK.fen(st));
+    const ex = T.nodes.get(key);
+    if (ex) { node.merges.push({ to: ex, mv }); continue; }   // transposition: link to the existing node
+    const child = newNode(st, node.line.concat({ uci: mv.uci, san: mv.san }), node.depth + 1, node, mv);
+    child.mine = myTurn;
+    node.kids.push(child);
+    T.nodes.set(key, child);
+  }
+}
+
+async function grow(fromNodes, maxDepth) {
+  let level = fromNodes.filter(n => n.depth < maxDepth);
+  let done = 0;
+  while (level.length && !stopFlag) {
+    const next = [];
+    // small worker pool to stay polite with Lichess
+    let i = 0;
+    const work = async () => {
+      while (i < level.length && !stopFlag) {
+        const n = level[i++];
+        await expand(n);
+        done++;
+        status(`Загружаю позиции: ${done}…`);
+        if (n.depth + 1 < maxDepth) next.push(...n.kids);
+      }
+    };
+    await Promise.all([work(), work(), work()]);
+    layout(); draw();
+    level = next;
+    if (countExpanded() > MAX_EXPAND) { status('Остановился: слишком большое дерево, уменьшите глубину или число ходов.'); break; }
+  }
+}
+const countExpanded = () => [...T.nodes.values()].filter(n => n.expanded).length;
+
+const moveLabel = n => Math.ceil(n.line.length / 2) + (n.line.length % 2 ? '. ' : '… ') + n.san;
+function status(t) { $('t3-status').textContent = t; }
+const lineTxt = (p, from = 0) => p.slice(from).map((m, i) => { const j = i + from; return (j % 2 ? '' : (j / 2 + 1) + '.') + m.san; }).join(' ');
+
+async function build() {
+  const color = $('t3-color').value, k = +$('t3-k').value, depth = +$('t3-depth').value, opp = $('t3-opp').value;
+  const start = $('t3-start').value === 'tree' ? CK.getPath() : [];
+  let st = CK.initial();
+  for (const m of start) st = CK.apply(st, m.uci);
+  if (T) for (const n of T.nodes.values()) if (n.tex) n.tex.dispose();
+  T = { nodes: new Map(), color, k, opp, startLen: start.length };
+  T.root = newNode(st, start, 0, null, null);
+  T.nodes.set(T.root.key, T.root);
+  selected = null; $('t3-card').hidden = true;
+  stopFlag = false; $('t3-go').disabled = true; $('t3-stop').hidden = false;
+  try {
+    await grow([T.root], depth);
+    const n = T.nodes.size;
+    if (!stopFlag) status(`${start.length ? 'Старт: ' + lineTxt(start) + ' · ' : ''}${n} позиций · играю ${color === 'white' ? 'белыми' : 'чёрными'}.`);
+    else status(`Остановлено · ${n} позиций.`);
+  } catch (e) { status('Ошибка: ' + e.message); }
+  finally { $('t3-go').disabled = false; $('t3-stop').hidden = true; fit(); }
+}
+
+// ---------- layout: radial canopy, leaf-weighted sectors ----------
+function leaves(n) { n.lv = n.kids.length ? n.kids.reduce((s, c) => s + leaves(c), 0) : 1; return n.lv; }
+function layout() {
+  leaves(T.root);
+  const place = (n, a0, a1) => {
+    const a = (a0 + a1) / 2, r = n.depth === 0 ? 0 : LEVEL_R * Math.pow(n.depth, 0.92);
+    n.pos = new THREE.Vector3(Math.cos(a) * r, 1.2 + n.depth * LEVEL_H, Math.sin(a) * r);
+    let cur = a0;
+    n.kids.forEach((c, i) => {
+      const span = (a1 - a0) * c.lv / n.lv;
+      c.fam = n.depth === 0 ? i % PALETTE.length : n.fam;
+      place(c, cur, cur + span); cur += span;
+    });
+  };
+  place(T.root, -Math.PI / 2 - Math.PI, Math.PI / 2);
+}
+
+// ---------- rendering ----------
+const canvas = $('t3-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.NeutralToneMapping;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 0.3, 500);
+const controls = new OrbitControls(camera, canvas);
+Object.assign(controls, { enableDamping: true, dampingFactor: 0.07, autoRotate: true, autoRotateSpeed: 0.5, maxPolarAngle: 1.7, zoomToCursor: true });
+controls.addEventListener('start', () => { controls.autoRotate = false; });
+scene.add(new THREE.HemisphereLight('#f4f8ff', '#8a7a5a', 1.6));
+const sun = new THREE.DirectionalLight('#fff1d6', 2.2); sun.position.set(-12, 30, 18); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 64), new THREE.MeshStandardMaterial({ color: '#9fb784', roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -1.6; scene.add(ground);
+const group = new THREE.Group(); scene.add(group);
+let sprites = [], selected = null;
+
+// piece images for board textures
+const IMG = {};
+const imgReady = Promise.all(['w', 'b'].flatMap(c => ['K', 'Q', 'R', 'B', 'N', 'P'].map(p => new Promise(res => {
+  const im = new Image(); im.onload = () => res(); im.onerror = () => res(); im.src = `pieces/${c}${p}.svg`; IMG[c + p] = im;
+}))));
+
+function myEvTxt(ev) {
+  if (ev == null) return '';
+  const v = T.color === 'white' ? ev : -ev;
+  if (Math.abs(v) >= 9000) return v > 0 ? '#' : '−#';
+  return (v > 0 ? '+' : '') + (v / 100).toFixed(1);
+}
+function boardTexture(n) {
+  const S = 160, H = 200, c = document.createElement('canvas'); c.width = S; c.height = H;
+  const g = c.getContext('2d'), q = S / 8, flip = T.color === 'black';
+  const col = n.depth === 0 ? '#5b4636' : PALETTE[n.fam];
+  g.fillStyle = col; g.beginPath(); g.roundRect(0, 0, S, H, 14); g.fill();
+  const pad = 6, bs = S - pad * 2, sq = bs / 8;
+  for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+    const vr = flip ? r : 7 - r, vf = flip ? 7 - f : f;
+    g.fillStyle = (r + f) % 2 ? '#f0d9b5' : '#b58863';
+    g.fillRect(pad + vf * sq, pad + vr * sq, sq, sq);
+    const i = r * 8 + f, p = n.st.b[i];
+    if (n.st.last && n.st.last.includes(i)) { g.fillStyle = 'rgba(155,199,0,.45)'; g.fillRect(pad + vf * sq, pad + vr * sq, sq, sq); }
+    if (p) { const im = IMG[(CK.isW(p) ? 'w' : 'b') + p.toUpperCase()]; if (im && im.complete) g.drawImage(im, pad + vf * sq, pad + vr * sq, sq, sq); }
+  }
+  g.fillStyle = '#fff'; g.font = '600 22px Inter,system-ui,sans-serif'; g.textBaseline = 'middle';
+  g.fillText(n.depth === 0 ? 'Старт' : moveLabel(n).replace(' ', ''), pad + 2, S + 20);
+  const e = myEvTxt(n.ev);
+  if (e) { g.textAlign = 'right'; g.font = '500 18px Inter,system-ui,sans-serif'; g.fillText(e, S - pad - 2, S + 20); }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  return tex;
+}
+
+function branch(a, b, radius, color, dashed) {
+  const mid = new THREE.Vector3((a.x + b.x) / 2, (a.y + b.y) / 2 - 0.4, (a.z + b.z) / 2);
+  const ctrl = new THREE.Vector3(a.x * 0.85 + b.x * 0.15, mid.y + 0.9, a.z * 0.85 + b.z * 0.15);
+  const curve = new THREE.CatmullRomCurve3([a.clone().add(new THREE.Vector3(0, -0.9, 0)), ctrl, b.clone().add(new THREE.Vector3(0, -0.95, 0))]);
+  if (dashed) {
+    const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(30));
+    const line = new THREE.Line(geo, new THREE.LineDashedMaterial({ color, dashSize: 0.25, gapSize: 0.18, transparent: true, opacity: 0.8 }));
+    line.computeLineDistances(); return line;
+  }
+  return new THREE.Mesh(new THREE.TubeGeometry(curve, 24, radius, 8, false), new THREE.MeshStandardMaterial({ color, roughness: 0.75 }));
+}
+
+function draw() {
+  if (!T) return;
+  // board textures are cached on nodes; only geometry and materials are rebuilt
+  group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+  group.clear(); sprites = [];
+  // trunk
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28 + 0.05 * Math.sqrt(T.root.lv), 0.5 + 0.07 * Math.sqrt(T.root.lv), 2.4, 16),
+    new THREE.MeshStandardMaterial({ color: '#6b4f3a', roughness: 0.9 }));
+  trunk.position.y = -0.5; group.add(trunk);
+  // highlight the line to the selected node and everything that grows from it
+  const onPath = new Set();
+  for (let n = selected; n; n = n.parent) onPath.add(n);
+  const down = n => { onPath.add(n); n.kids.forEach(down); };
+  if (selected) down(selected);
+  for (const n of T.nodes.values()) {
+    if (!n.pos) continue;
+    for (const c of n.kids) {
+      const col = new THREE.Color(PALETTE[c.fam]);
+      if (selected && !onPath.has(c)) col.lerp(new THREE.Color('#9a9a9a'), 0.65);
+      group.add(branch(n.pos, c.pos, 0.05 + 0.045 * Math.sqrt(c.lv), col, false));
+    }
+    for (const m of n.merges) if (m.to.pos) group.add(branch(n.pos, m.to.pos, 0, '#7a7a7a', true));
+    if (!n.tex || n.texEv !== n.ev) { if (n.tex) n.tex.dispose(); n.tex = boardTexture(n); n.texEv = n.ev; }
+    const mat = new THREE.SpriteMaterial({ map: n.tex, transparent: true, alphaTest: 0.1, opacity: selected && !onPath.has(n) ? 0.35 : 1 });
+    const sp = new THREE.Sprite(mat);
+    const sc = BOARD * (onPath.has(n) && n === selected ? 1.35 : 1);
+    sp.scale.set(sc, sc * 1.25, 1); sp.position.copy(n.pos); sp.userData.node = n;
+    group.add(sp); sprites.push(sp);
+  }
+  legend();
+}
+
+function legend() {
+  const fams = T.root.kids.map(c => `<span><i style="background:${PALETTE[c.fam]}"></i>${CK.esc((Math.ceil(c.line.length / 2)) + (c.line.length % 2 ? '.' : '…') + c.san)}</span>`);
+  $('t3-legend').innerHTML = fams.join('');
+}
+
+function fit() {
+  if (!T || !T.nodes.size) return;
+  const box = new THREE.Box3();
+  for (const n of T.nodes.values()) if (n.pos) box.expandByPoint(n.pos);
+  box.expandByPoint(new THREE.Vector3(0, -1.6, 0));
+  const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()).length();
+  controls.target.copy(c);
+  camera.position.copy(c).add(new THREE.Vector3(0, size * 0.2, size * 0.8 + 4));
+  controls.update();
+}
+
+function resize() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(canvas);
+let running = false;
+function loop() {
+  if (document.body.dataset.tab !== 'tree3d') { running = false; return; }
+  controls.update(); renderer.render(scene, camera); requestAnimationFrame(loop);
+}
+function start() { if (!running) { running = true; resize(); loop(); } }
+
+// ---------- picking and the info card ----------
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let downAt = null;
+canvas.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerup', e => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6 || !T) return;
+  const r = canvas.getBoundingClientRect();
+  ptr.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const hit = ray.intersectObjects(sprites)[0];
+  select(hit ? hit.object.userData.node : null);
+});
+
+function select(n) {
+  selected = n; controls.autoRotate = false;
+  draw();
+  const card = $('t3-card');
+  if (!n) { card.hidden = true; return; }
+  const myTurnNext = (n.st.white ? 'white' : 'black') === T.color;
+  const src = { engine: 'ход движка (облако Lichess)', stats: 'лучший результат по статистике (оценки движка нет)', popular: 'популярный ответ' }[n.src] || '';
+  const kids = n.kids.map(c => `<b>${CK.esc(c.san)}</b>${c.ev != null ? ' ' + myEvTxt(c.ev) : ''}${c.pop ? ` (${Math.round(c.pop * 100)}%)` : ''}`).join(', ');
+  card.innerHTML = `<button class="x" aria-label="Закрыть">×</button>
+    <h3>${n.depth ? CK.esc(moveLabel(n)) : 'Стартовая позиция'}</h3>
+    <p class="stat">${CK.esc(lineTxt(n.line)) || 'Начальная позиция'}</p>
+    ${n.ev != null ? `<p class="stat">Оценка: <b>${myEvTxt(n.ev)}</b> (с моей стороны)</p>` : ''}
+    ${n.pop ? `<p class="stat">Играют в ${Math.round(n.pop * 100)}% партий</p>` : ''}
+    ${src ? `<p class="stat">${src}</p>` : ''}
+    ${kids ? `<p class="stat">${myTurnNext ? 'Мои лучшие ходы' : 'Ответы соперника'}: ${kids}</p>` : n.dead ? '<p class="stat">Дальше данных нет.</p>' : ''}
+    <div class="tools"><button data-a="open">Открыть в «Дереве дебютов»</button><button data-a="grow">Достроить на 2 полухода</button></div>`;
+  card.hidden = false;
+}
+$('t3-card').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b || !selected) return;
+  if (b.classList.contains('x')) return select(null);
+  if (b.dataset.a === 'open') { CK.setPath(selected.line); window.setTab('tree'); }
+  if (b.dataset.a === 'grow') {
+    const n = selected;
+    stopFlag = false; b.disabled = true;
+    try {
+      // expand the subtree of this node two plies further
+      const frontier = []; const walk = x => { if (!x.kids.length) frontier.push(x); else x.kids.forEach(walk); }; walk(n);
+      await grow(frontier, Math.max(...frontier.map(x => x.depth)) + 2);
+      status(`${T.nodes.size} позиций.`);
+    } catch (err) { status('Ошибка: ' + err.message); }
+    select(n);
+  }
+});
+
+$('t3-go').addEventListener('click', async () => { await imgReady; build(); });
+$('t3-stop').addEventListener('click', () => { stopFlag = true; });
+document.addEventListener('tab-changed', e => {
+  if (e.detail !== 'tree3d') return;
+  start();
+  if (!T) { status('Выберите параметры и нажмите «Построить». Для данных нужен токен Lichess из настроек «Дерева дебютов».'); }
+});
+if (document.body.dataset.tab === 'tree3d') { start(); status('Выберите параметры и нажмите «Построить».'); }
 </script>
 </body>
