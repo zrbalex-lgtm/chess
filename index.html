@@ -1267,7 +1267,7 @@ function layout() {
   leaves(T.root);
   const place = (n, a0, a1) => {
     const a = (a0 + a1) / 2, r = n.depth === 0 ? 0 : LEVEL_R * Math.pow(n.depth, 0.92);
-    n.pos = new THREE.Vector3(Math.cos(a) * r, 1.2 + n.depth * LEVEL_H, Math.sin(a) * r);
+    n.pos = new THREE.Vector3(Math.cos(a) * r, 1.4 + n.depth * LEVEL_H, Math.sin(a) * r);
     let cur = a0;
     n.kids.forEach((c, i) => {
       const span = (a1 - a0) * c.lv / n.lv;
@@ -1347,9 +1347,9 @@ function draw() {
   group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
   group.clear(); sprites = [];
   // trunk
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28 + 0.05 * Math.sqrt(T.root.lv), 0.5 + 0.07 * Math.sqrt(T.root.lv), 2.4, 16),
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28 + 0.05 * Math.sqrt(T.root.lv), 0.5 + 0.07 * Math.sqrt(T.root.lv), 2.0, 16),
     new THREE.MeshStandardMaterial({ color: '#6b4f3a', roughness: 0.9 }));
-  trunk.position.y = -0.5; group.add(trunk);
+  trunk.position.y = -0.85; group.add(trunk);
   // highlight the line to the selected node and everything that grows from it
   const onPath = new Set();
   for (let n = selected; n; n = n.parent) onPath.add(n);
