@@ -126,6 +126,11 @@ h3{font-size:15px;margin:0 0 8px}
 .op-nt{font-size:15px}
 .op-tname{font-weight:700;color:#b8364a;margin-bottom:2px}
 .op-up{display:inline-block;margin-top:4px;font-size:14px}
+.op-ctl{display:flex;align-items:center;gap:8px;margin-top:4px}
+.op-play{min-height:0;padding:2px 10px;font-size:13px;border-radius:14px}
+.op-play.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.op-cur{font-weight:700;font-size:14px}
+#opanim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .savebox .row2{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
 .savebox .row2 label{display:grid;gap:2px}
 .savebox table{border-collapse:collapse;font-size:13px}
@@ -144,6 +149,7 @@ h3{font-size:15px;margin:0 0 8px}
     <button id="reset">В начало</button>
     <button id="flip">Перевернуть</button>
     <button id="minebtn" title="Дерево по моим партиям с анализом Stockfish">👤 Мои партии</button>
+    <button id="opanim" hidden>▶ Включить всю анимацию</button>
     <button id="saveopen">💾 Сохранить данные</button>
   </div>
 </header>
@@ -936,6 +942,7 @@ function setTab(tab) {
   $('errmain').hidden = tab !== 'errors';
   $('t3main').hidden = tab !== 'tree3d';
   $('opmain').hidden = tab !== 'openings';
+  $('opanim').hidden = tab !== 'openings';
   if (tab === 'openings') loadOpenings();
   const hash = tab === 'tree' ? '' : '#' + tab;
   if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname);
@@ -1142,10 +1149,92 @@ document.addEventListener('mygames-changed', () => { Trainer.all = null; Trainer
 let opLoaded = null;
 function loadOpenings() {
   if (!opLoaded) opLoaded = fetch('openings.html').then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })
-    .then(t => { $('op-root').className = ''; $('op-root').innerHTML = t; })
+    .then(t => { $('op-root').className = ''; $('op-root').innerHTML = t; Anim.init(); })
     .catch(e => { opLoaded = null; $('op-root').textContent = 'Не удалось загрузить дебюты: ' + e.message; });
   return opLoaded;
 }
+// ---------- move-by-move animation of the opening boards (1 move per second, then loop) ----------
+const Anim = {
+  global: localStorage.getItem('ot_op_anim') === '1',
+  boards: [], visible: new Set(), timer: null,
+  init() {
+    const K = window.ChessKit;
+    this.boards = [...document.querySelectorAll('#op-root .op-bd')].map(el => {
+      const path = JSON.parse(el.dataset.path), arrow = el.dataset.arrow === '1', flip = el.dataset.flip === '1';
+      const played = arrow ? path.slice(0, -1) : path;
+      return { el, played, arrow: arrow ? path[path.length - 1] : null, flip, K, frames: null, idx: 0, hold: 0, on: false,
+               btn: el.parentElement.querySelector('.op-play'), cur: el.parentElement.querySelector('.op-cur') };
+    });
+    const io = new IntersectionObserver(es => es.forEach(e => { const b = e.target._anim; if (e.isIntersecting) this.visible.add(b); else this.visible.delete(b); }), { rootMargin: '100px' });
+    this.boards.forEach(b => { b.el._anim = b; io.observe(b.el); b.btn.addEventListener('click', () => this.set(b, !b.on)); });
+    this.setGlobal(this.global);
+  },
+  // frames: start position, then each move; the last frame also shows the suggested move arrow
+  build(b) {
+    if (b.frames) return;
+    let st = b.K.initial();
+    b.frames = [{ st, label: 'Старт' }];
+    b.played.forEach((m, i) => { st = b.K.apply(st, m.uci); b.frames.push({ st, label: (i % 2 ? Math.ceil((i + 1) / 2) + '…' : (i / 2 + 1) + '.') + m.san }); });
+    if (b.arrow) {
+      const n = b.played.length, last = b.frames[b.frames.length - 1];
+      last.arrow = b.arrow;
+      last.next = (n % 2 ? Math.ceil(n / 2) + '…' : (n / 2 + 1) + '.') + b.arrow.san;
+    }
+  },
+  svg(f, flip) {
+    const K = window.ChessKit, xy = i => { const r = Math.floor(i / 8), c = i % 8; return flip ? [7 - c, r] : [c, 7 - r]; };
+    let h = '<svg viewBox="0 0 8 8" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">';
+    for (let i = 0; i < 64; i++) {
+      const [x, y] = xy(i), light = (Math.floor(i / 8) + i % 8) % 2 === 1;
+      h += `<rect x="${x}" y="${y}" width="1" height="1" fill="${light ? '#f0d9b5' : '#b58863'}"/>`;
+      if (f.st.last && f.st.last.includes(i)) h += `<rect x="${x}" y="${y}" width="1" height="1" fill="#cdd26a" fill-opacity=".75"/>`;
+    }
+    f.st.b.forEach((p, i) => { if (p) { const [x, y] = xy(i); h += `<image href="pieces/${K.isW(p) ? 'w' : 'b'}${p.toUpperCase()}.svg" x="${x}" y="${y}" width="1" height="1"/>`; } });
+    if (f.arrow) {
+      const [x1, y1] = xy(K.sq(f.arrow.uci.slice(0, 2))).map(v => v + .5), [x2, y2] = xy(K.sq(f.arrow.uci.slice(2, 4))).map(v => v + .5);
+      const L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L, hx = x2 - ux * .42, hy = y2 - uy * .42;
+      h += `<line x1="${x1}" y1="${y1}" x2="${hx}" y2="${hy}" stroke="#15781B" stroke-width=".17" stroke-opacity=".85" stroke-linecap="round" shape-rendering="geometricPrecision"/>`;
+      h += `<polygon points="${x2},${y2} ${hx - uy * .26},${hy + ux * .26} ${hx + uy * .26},${hy - ux * .26}" fill="#15781B" fill-opacity=".85" shape-rendering="geometricPrecision"/>`;
+    }
+    return h + '</svg>';
+  },
+  show(b) {
+    const f = b.frames[b.idx];
+    b.el.innerHTML = this.svg(f, b.flip);
+    b.cur.textContent = f.arrow ? f.label + '  → ' + f.next : f.label;
+  },
+  set(b, on) {
+    b.on = on;
+    b.btn.classList.toggle('on', on); b.btn.textContent = on ? '⏸ стоп' : '▶ ходы';
+    if (on) { this.build(b); b.idx = 0; b.hold = 0; this.show(b); }
+    else if (b.frames) { b.idx = b.frames.length - 1; this.show(b); b.cur.textContent = ''; }
+    this.ensureTimer();
+  },
+  setGlobal(on) {
+    this.global = on;
+    localStorage.setItem('ot_op_anim', on ? '1' : '0');
+    $('opanim').classList.toggle('on', on);
+    $('opanim').textContent = on ? '⏸ Выключить всю анимацию' : '▶ Включить всю анимацию';
+    this.boards.forEach(b => this.set(b, on));
+  },
+  ensureTimer() {
+    const any = this.boards.some(b => b.on);
+    if (any && !this.timer) this.timer = setInterval(() => this.tick(), 1000);
+    if (!any && this.timer) { clearInterval(this.timer); this.timer = null; }
+  },
+  tick() {
+    if (document.body.dataset.tab !== 'openings') return;
+    for (const b of this.visible) {
+      if (!b.on) continue;
+      // hold the final position for 2 extra seconds, then start over
+      if (b.idx === b.frames.length - 1 && b.hold < 2) { b.hold++; continue; }
+      b.idx = b.idx === b.frames.length - 1 ? 0 : b.idx + 1; b.hold = 0;
+      this.show(b);
+    }
+  }
+};
+$('opanim').addEventListener('click', () => Anim.setGlobal(!Anim.global));
+
 function openSection(id) {
   setTab('openings');
   loadOpenings().then(() => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth' }); });
