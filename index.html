@@ -102,6 +102,30 @@ h3{font-size:15px;margin:0 0 8px}
 #t3-legend span{background:color-mix(in srgb,var(--card) 85%,transparent);border-radius:14px;padding:2px 10px;font-size:13px;display:flex;align-items:center;gap:6px}
 #t3-legend i{width:18px;height:6px;border-radius:3px;display:inline-block}
 #t3-hint{position:absolute;right:12px;bottom:12px;font-size:12px;color:var(--mut);pointer-events:none}
+#opmain{max-width:1100px}
+.op-toc ol{columns:2 260px;padding-left:22px;margin:8px 0 0}
+.op-toc li{padding:3px 0;break-inside:avoid}
+.op-toc a,.op-up{color:var(--ink)}
+.op-sec{border-top:2px solid var(--ink);margin-top:26px;padding-top:10px;scroll-margin-top:12px}
+.op-sec h3{font-size:22px;margin:0}
+.op-en{font-size:14px;color:var(--mut);font-weight:500}
+.op-base{font-weight:600;margin:2px 0 6px}
+.chip{display:inline-block;font-size:13px;padding:1px 10px;border-radius:12px;background:var(--line);margin-right:6px}
+.chip.bad{background:color-mix(in srgb,var(--bad) 25%,transparent)}.chip.good{background:color-mix(in srgb,var(--acc) 25%,transparent)}
+.op-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:0 28px}
+.op-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:0 28px}
+.op-h{margin:10px 0 10px;padding:4px 10px;border-radius:6px;font-size:15px}
+.op-h.w{background:var(--card);border:1px solid var(--line)}
+.op-h.b{background:#2b2a26;color:#fff}
+.op-h.tr{background:#b8364a;color:#fff}
+.op-item{display:grid;grid-template-columns:min(170px,40vw) 1fr;gap:12px;margin-bottom:14px}
+.op-bd{padding:0;border:1px solid #6b5a46;border-radius:0;background:none;min-height:0;cursor:pointer;line-height:0}
+.op-bd svg{width:100%;height:auto;display:block}
+.op-mv{font-weight:600;font-size:14px;margin-bottom:4px}
+.op-mv .next{color:#15781B;white-space:nowrap}
+.op-nt{font-size:15px}
+.op-tname{font-weight:700;color:#b8364a;margin-bottom:2px}
+.op-up{display:inline-block;margin-top:4px;font-size:14px}
 .savebox .row2{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
 .savebox .row2 label{display:grid;gap:2px}
 .savebox table{border-collapse:collapse;font-size:13px}
@@ -127,6 +151,7 @@ h3{font-size:15px;margin:0 0 8px}
   <button data-tab="tree" class="on">🌳 Дерево дебютов</button>
   <button data-tab="errors">🎯 Мои ошибки</button>
   <button data-tab="tree3d">🌲 3D-дерево</button>
+  <button data-tab="openings">📖 Дебюты</button>
 </nav>
 <details class="set" id="settings">
   <summary>Настройки: токен, база, рейтинг, контроль</summary>
@@ -227,6 +252,7 @@ h3{font-size:15px;margin:0 0 8px}
     </div>
   </section>
 </main>
+<main id="opmain" hidden><div id="op-root" class="stat">Загружаю…</div></main>
 <main id="t3main" hidden>
   <div class="erbar">
     <label>Я играю<select id="t3-color"><option value="white">белыми</option><option value="black">чёрными</option></select></label>
@@ -909,6 +935,8 @@ function setTab(tab) {
   TREE_ONLY.forEach(id => { $(id).hidden = tab !== 'tree'; });
   $('errmain').hidden = tab !== 'errors';
   $('t3main').hidden = tab !== 'tree3d';
+  $('opmain').hidden = tab !== 'openings';
+  if (tab === 'openings') loadOpenings();
   const hash = tab === 'tree' ? '' : '#' + tab;
   if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname);
   if (tab === 'errors') Trainer.open();
@@ -1110,7 +1138,28 @@ $('er-repeat').addEventListener('click', () => {
 FILTERS.forEach(f => $('er-' + f).addEventListener('change', () => { lsSet(f, $('er-' + f).value); Trainer.rebuild(); }));
 document.addEventListener('mygames-changed', () => { Trainer.all = null; Trainer.cur = null; if (document.body.dataset.tab === 'errors') Trainer.open(); });
 
-setTab(['#errors', '#tree3d'].includes(location.hash) ? location.hash.slice(1) : 'tree');
+// ---------- openings tab: static sheets from openings.html (generated from the PDF content) ----------
+let opLoaded = null;
+function loadOpenings() {
+  if (!opLoaded) opLoaded = fetch('openings.html').then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })
+    .then(t => { $('op-root').className = ''; $('op-root').innerHTML = t; })
+    .catch(e => { opLoaded = null; $('op-root').textContent = 'Не удалось загрузить дебюты: ' + e.message; });
+  return opLoaded;
+}
+function openSection(id) {
+  setTab('openings');
+  loadOpenings().then(() => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth' }); });
+  history.replaceState(null, '', '#' + id);
+}
+$('opmain').addEventListener('click', e => {
+  const a = e.target.closest('a[href^="#op-"]');
+  if (a) { e.preventDefault(); openSection(a.getAttribute('href').slice(1)); return; }
+  const bd = e.target.closest('.op-bd');
+  if (bd) { window.ChessKit.setPath(JSON.parse(bd.dataset.path)); setTab('tree'); window.scrollTo({ top: 0 }); }
+});
+window.addEventListener('hashchange', () => { if (location.hash.startsWith('#op-')) openSection(location.hash.slice(1)); });
+if (location.hash.startsWith('#op-')) openSection(location.hash.slice(1));
+else setTab(['#errors', '#tree3d', '#openings'].includes(location.hash) ? location.hash.slice(1) : 'tree');
 }
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
